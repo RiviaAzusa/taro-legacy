@@ -1,15 +1,11 @@
 import Cocoa
 
-extension DocumentWindowController {
-    var mainSplit: MainSplitViewController? {
-        documentWindow.contentViewController as? MainSplitViewController
-    }
-
-    var editorMode: EditorMode { mainSplit?.editorViewController.mode ?? .wysiwyg }
-    var canChangeEditorMode: Bool { mainSplit?.editorViewController.hasLoadedDocument == true }
+extension DocumentSession {
+    var editorMode: EditorMode { panes.editorViewController.mode }
+    var canChangeEditorMode: Bool { panes.editorViewController.hasLoadedDocument }
     var canFormatMarkdown: Bool { canChangeEditorMode && editorMode == .wysiwyg }
     var hasPendingEditorChanges: Bool {
-        hasUnsavedEditorChanges || isEditorCommitInFlight || mainSplit?.editorViewController.recoveryCopy != nil
+        hasUnsavedEditorChanges || isEditorCommitInFlight || panes.editorViewController.recoveryCopy != nil
     }
 
     func formatMarkdown(_ command: String) {
@@ -17,7 +13,7 @@ extension DocumentWindowController {
         if command == "link" {
             showLinkEditor()
         } else {
-            mainSplit?.editorViewController.exec(command)
+            panes.editorViewController.exec(command)
         }
     }
 
@@ -25,6 +21,35 @@ extension DocumentWindowController {
         requestEndEditing(completion: completion)
     }
 
+    func updateEditorModeUI() {
+        activeHost?.updateEditToolbarItem()
+        if canFormatMarkdown {
+            showEditAccessory()
+            if let state = panes.editorViewController.formatting {
+                updateFormattingSelection(heading: state.heading ?? 0, commands: state.commands)
+            }
+        } else {
+            dismissEditChrome()
+        }
+        if isSelected, shouldFocusEditor, canChangeEditorMode {
+            shouldFocusEditor = false
+            if !(documentWindow.firstResponder is NavigatorOutlineView) {
+                panes.editorViewController.focusEditor()
+            }
+        }
+    }
+
+    func setEditorMode(_ mode: EditorMode) {
+        panes.editorViewController.setMode(mode)
+    }
+
+    func toggleEditorSourceMode() {
+        let editor = panes.editorViewController
+        setEditorMode(EditorModeCycle.togglingSource(from: editorMode, returningTo: editor.sourceEntryMode))
+    }
+}
+
+extension DocumentWindowController {
     private var editingModeLabel: String {
         NSLocalizedString("Editing Mode", comment: "Document mode toolbar item")
     }
@@ -97,40 +122,14 @@ extension DocumentWindowController {
         item.menuFormRepresentation = formItem
     }
 
-    func updateEditorModeUI() {
-        updateEditToolbarItem()
-        if canFormatMarkdown {
-            showEditAccessory()
-            if let state = mainSplit?.editorViewController.formatting {
-                updateFormattingSelection(heading: state.heading ?? 0, commands: state.commands)
-            }
-        } else {
-            dismissEditChrome()
-        }
-        if shouldFocusEditor, canChangeEditorMode {
-            shouldFocusEditor = false
-            if !(documentWindow.firstResponder is NavigatorOutlineView) {
-                mainSplit?.editorViewController.focusEditor()
-            }
-        }
-    }
-
     @objc func cycleEditorMode(_ sender: Any?) {
         guard canChangeEditorMode else { return }
-        setEditorMode(EditorModeCycle.next(after: editorMode))
+        selected?.setEditorMode(EditorModeCycle.next(after: editorMode))
     }
 
     @objc func selectEditorMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = EditorMode(rawValue: raw) else { return }
-        setEditorMode(mode)
+        selected?.setEditorMode(mode)
     }
 
-    func setEditorMode(_ mode: EditorMode) {
-        mainSplit?.editorViewController.setMode(mode)
-    }
-
-    func toggleEditorSourceMode() {
-        guard let editor = mainSplit?.editorViewController else { return }
-        setEditorMode(EditorModeCycle.togglingSource(from: editorMode, returningTo: editor.sourceEntryMode))
-    }
 }

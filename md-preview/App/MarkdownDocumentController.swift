@@ -9,6 +9,11 @@ import UniformTypeIdentifiers
 final class MarkdownDocumentController: NSDocumentController {
     let openPlacements = DocumentOpenPlacements()
 
+    override var currentDocument: NSDocument? {
+        (NSApp.mainWindow?.windowController as? DocumentWindowController)?.selected?.markdownDocument
+            ?? super.currentDocument
+    }
+
     static let recentDocumentsDidClear = Notification.Name("MarkdownDocumentController.recentDocumentsDidClear")
 
     override func clearRecentDocuments(_ sender: Any?) {
@@ -44,6 +49,11 @@ final class MarkdownDocumentController: NSDocumentController {
             return
         }
         appDelegate?.documentOpenDidStart()
+        if let owner = DocumentSession.openController(for: url), let document = owner.markdownDocument {
+            if displayDocument { owner.focusTab() }
+            completionHandler(document, true, nil)
+            return
+        }
 
         super.openDocument(
             withContentsOf: url,
@@ -74,7 +84,7 @@ final class MarkdownDocumentController: NSDocumentController {
         let workspace = try newDocumentWorkspace(host: host)
         // A window on the empty page gets the document in place of it,
         // rather than in a tab beside it.
-        if display, let controller = host?.windowController as? DocumentWindowController,
+        if display, let controller = (host?.windowController as? DocumentWindowController)?.selected,
            controller.isShowingEmptyState, let document = controller.markdownDocument {
             controller.showPendingDocument(inPlaceWith: workspace)
             return document

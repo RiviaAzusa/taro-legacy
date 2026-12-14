@@ -18,6 +18,7 @@ final class FileWatcher {
     /// the inode follows the file, so the descriptor resolves to the
     /// new path. Plain deletes don't fire this (path unchanged).
     var onRename: ((URL) -> Void)?
+    var onMissing: (() -> Void)?
     private var source: DispatchSourceFileSystemObject?
     private var sourceGeneration = 0
     /// The pending move resolution or reopen retry. Only one is pending at
@@ -112,6 +113,7 @@ final class FileWatcher {
             return
         }
         failedReopenCount += 1
+        if attempt == 4, let onMissing { onMissing(); return }
         schedulePending(after: FileWatcherMoveResolution.reopenDelay(attempt: attempt)) { [weak self] in
             self?.reopenWhenAvailable(attempt: attempt + 1)
         }

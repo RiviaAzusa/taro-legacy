@@ -130,6 +130,7 @@ enum ShortcutRegistry {
 
     static let commands: [ShortcutDescriptor] =
         [
+            command("pinTab", "Pin Tab", .file, keywords: "unpin 取消固定标签页"),
             command("settings", "Settings…", .file, .init(","), keywords: "preferences 偏好设置"),
             command("searchDocument", "Search for Document…", .file, .init("o", [.command, .shift]),
                     keywords: "quick open 快速打开"),

@@ -28,7 +28,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     private var mermaidEditorSheet: MermaidEditorSheetController?
     private let chrome = NSStackView()
     private let formattingSlot = FormattingBarSlot()
-    private var chromeTop: NSLayoutConstraint?
     private weak var findOverlay: NSView?
     private var loadError: NSTextField?
     private var imagePasteInProgress = false
@@ -121,21 +120,11 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         container.editorView = webView
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
-        chromeTop = EditorChromeLayout.install(in: container, chrome: chrome, slot: formattingSlot, editor: webView)
+        EditorChromeLayout.install(in: container, chrome: chrome, slot: formattingSlot, editor: webView)
     }
 
     override func viewWillAppear() {
         super.viewWillAppear()
-        if let guide = view.window?.contentLayoutGuide as? NSLayoutGuide,
-           chromeTop?.secondItem !== guide {
-            chromeTop?.isActive = false
-            chromeTop = chrome.topAnchor.constraint(greaterThanOrEqualTo: guide.topAnchor)
-            chromeTop?.isActive = true
-            let top = chrome.topAnchor.constraint(equalTo: guide.topAnchor)
-            top.priority = .defaultHigh
-            top.isActive = true
-            chrome.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor).isActive = true
-        }
         applyAppearance()
         refreshActiveHeading()
     }
@@ -1189,9 +1178,9 @@ extension EditorViewController {
             case .toggleCodeWrapping: self.nodeAction("wrap", snapshot.target)
             case .deleteImage, .deleteCodeBlock, .deleteMermaid: self.nodeAction("delete", snapshot.target)
             case .adjustImageSize, .changeCodeLanguage, .editMermaid: self.nodeAction("edit", snapshot.target)
-            case .findSelection: window.findSelection(snapshot.selectionText ?? "")
+            case .findSelection: window.selected?.findSelection(snapshot.selectionText ?? "")
             case .addLink, .editLink, .insertLink:
-                window.showLinkEditor(at: bookmark.arguments)
+                window.selected?.showLinkEditor(at: bookmark.arguments)
             case .copyAsPlainText: ContextMenuPasteboard.copyText(snapshot.selectionText ?? "")
             case .copy, .cut:
                 guard let text = snapshot.markdown, !text.isEmpty else { return }

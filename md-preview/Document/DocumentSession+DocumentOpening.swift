@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+DocumentOpening.swift
+//  DocumentSession+DocumentOpening.swift
 //  md-preview
 //
 //  Opening documents: tabs, windows, folders, and the open panel.
@@ -8,12 +8,7 @@
 import Cocoa
 import UniformTypeIdentifiers
 
-extension DocumentWindowController {
-    private struct ContextOpenPayload {
-        let fileURL: URL
-        let appURL: URL
-    }
-
+extension DocumentSession {
     func openInNewTab(_ fileURL: URL) {
         openDocumentWindow(for: fileURL, placement: .newTab)
     }
@@ -25,6 +20,12 @@ extension DocumentWindowController {
     func openDocumentWindow(for fileURL: URL, placement: DocumentOpenPlacements.Strategy? = nil, heading: Int? = nil) {
         let fragment = fileURL.fragment?.removingPercentEncoding
         let url = Self.fileURLWithoutFragment(fileURL)
+        if let target = Self.openController(for: url) {
+            target.focusTab()
+            if let heading { target.panes.scrollToHeadingWhenReady(heading) }
+            if let fragment { target.panes.scrollToAnchorWhenReady(fragment) }
+            return
+        }
         let documents = NSDocumentController.shared
         let placements = (documents as? MarkdownDocumentController)?.openPlacements
         let request = placement.flatMap { placements?.enqueue(url: url, strategy: $0, host: documentWindow) }
@@ -32,17 +33,10 @@ extension DocumentWindowController {
             defer {
                 if let request { placements?.finish(request) }
             }
-            if let document, document.windowControllers.isEmpty {
-                document.makeWindowControllers()
-                document.showWindows()
-            } else if alreadyOpen {
-                document?.windowControllers.first?.window?.makeKeyAndOrderFront(nil)
-            }
-            if let heading, let controller = document?.windowControllers.first as? DocumentWindowController {
-                controller.mainSplit?.scrollToHeadingWhenReady(heading)
-            }
-            if let fragment, let controller = document?.windowControllers.first as? DocumentWindowController {
-                controller.mainSplit?.scrollToAnchorWhenReady(fragment)
+            if let document = document as? MarkdownDocument {
+                if document.session == nil || alreadyOpen { document.showWindows() }
+                if let heading { document.session?.panes.scrollToHeadingWhenReady(heading) }
+                if let fragment { document.session?.panes.scrollToAnchorWhenReady(fragment) }
             }
             guard let self, let error else { return }
             NSAlert(error: error).beginSheetModal(for: self.documentWindow)
@@ -65,90 +59,27 @@ extension DocumentWindowController {
     }
 
     func showPendingDocument(_ id: UUID) {
-        let target = NSApp.windows
-            .compactMap { $0.windowController as? DocumentWindowController }
+        let target = Self.all
             .first { $0.pendingDocumentID == id }
         guard let target else { return }
         let browsingTree = documentWindow.firstResponder is NavigatorOutlineView
-        target.documentWindow.makeKeyAndOrderFront(nil)
-        if browsingTree { target.mainSplit?.focusPendingFileRow(id) }
+        target.focusTab()
+        if browsingTree { target.panes.focusPendingFileRow(id) }
         NSApp.activate()
     }
 
     func openFolder(_ folderURL: URL) {
         let folderURL = folderURL.standardizedFileURL
         if currentFileURL == nil && markdownDocument?.folderURL != nil {
-            documentWindow.title = folderURL.lastPathComponent
+            title = folderURL.lastPathComponent
+            host.refresh()
             updateWindowSubtitle()
         }
-        (documentWindow.contentViewController as? MainSplitViewController)?
+        panes
             .openFolder(folderURL, selectedFileURL: currentFileURL)
         documentWindow.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        syncSidebarToolbarState()
-    }
-
-    func contextMenuEditorItems(for fileURL: URL) -> [NSMenuItem] {
-        let candidates = editorCandidates(for: fileURL)
-        let defaultEditor = resolveDefaultEditor(among: candidates)
-
-        var items: [NSMenuItem] = []
-
-        let externalItem = NSMenuItem(
-            title: NSLocalizedString("Open with External Editor", comment: "Context menu item"),
-            action: #selector(contextLaunchEditor(_:)),
-            keyEquivalent: ""
-        )
-        externalItem.image = NSImage(systemSymbolName: "arrow.up.right.square",
-                                     accessibilityDescription: nil)
-        if let defaultEditor {
-            externalItem.target = self
-            externalItem.representedObject = ContextOpenPayload(fileURL: fileURL, appURL: defaultEditor.url)
-            externalItem.toolTip = localizedOpenIn(displayName(for: defaultEditor.url))
-        } else {
-            externalItem.isEnabled = false
-        }
-        items.append(externalItem)
-
-        let openAs = NSMenuItem(
-            title: NSLocalizedString("Open As", comment: "Context menu submenu"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        let submenu = NSMenu()
-        if candidates.isEmpty {
-            submenu.addItem(disabledItem(NSLocalizedString("No editors available", comment: "Open As empty state")))
-        } else {
-            for candidate in candidates {
-                let item = NSMenuItem(
-                    title: displayName(for: candidate.url),
-                    action: #selector(contextLaunchEditor(_:)),
-                    keyEquivalent: ""
-                )
-                item.target = self
-                item.representedObject = ContextOpenPayload(fileURL: fileURL, appURL: candidate.url)
-                let icon = NSWorkspace.shared.icon(forFile: candidate.url.path)
-                icon.size = NSSize(width: 16, height: 16)
-                item.image = icon
-                if let defaultEditor, sameEditor(candidate, defaultEditor) {
-                    item.state = .on
-                }
-                submenu.addItem(item)
-            }
-        }
-        openAs.submenu = submenu
-        items.append(openAs)
-
-        return items
-    }
-
-    @objc private func contextLaunchEditor(_ sender: NSMenuItem) {
-        guard let payload = sender.representedObject as? ContextOpenPayload else { return }
-        if payload.fileURL.standardizedFileURL == currentFileURL?.standardizedFileURL {
-            launchCurrentDocument(with: payload.appURL)
-        } else {
-            launch(payload.fileURL, with: payload.appURL)
-        }
+        activeHost?.syncSidebarToolbarState()
     }
 
     @IBAction func openDocument(_ sender: Any?) {
@@ -217,10 +148,10 @@ extension DocumentWindowController {
         // file drops the abandoned one's straight away.
         guard fileLoadIndicatorURL != url else { return requestID }
         fileLoadIndicatorWork?.cancel()
-        mainSplit?.setLoadingFile(nil)
+        panes.setLoadingFile(nil)
         fileLoadIndicatorURL = url
         let work = DispatchWorkItem { [weak self] in
-            self?.mainSplit?.setLoadingFile(url)
+            self?.panes.setLoadingFile(url)
         }
         fileLoadIndicatorWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.fileLoadIndicatorDelay, execute: work)
@@ -232,7 +163,7 @@ extension DocumentWindowController {
         fileLoadIndicatorWork = nil
         fileLoadIndicatorURL = nil
         fileLoadIndicatorRequestID = nil
-        mainSplit?.setLoadingFile(nil)
+        panes.setLoadingFile(nil)
     }
 
     /// `loadFile` passes its read's request ID. A read that a newer one has
@@ -245,8 +176,8 @@ extension DocumentWindowController {
         // abandoned — including when Search for Document supplied the text.
         cancelFileLoadIndicator()
         reloadSession.diskMarkdown = text
-        refreshOpenInLLMItem()
-        updateEditToolbarItem()
+        activeHost?.refreshOpenInLLMItem()
+        activeHost?.updateEditToolbarItem()
         markdownDocument?.replaceContents(markdown: text, fileURL: fileURL)
         let preferred = SettingsModel.shared.openingMode(for: fileURL)
         renderCurrentDocument(text: text, fileURL: fileURL,
@@ -267,7 +198,7 @@ extension DocumentWindowController {
 
     func renderCurrentDocument(text: String, fileURL: URL?, mode: EditorMode? = nil) {
         let openingMode = mode ?? SettingsModel.shared.openingMode(for: fileURL)
-        mainSplit?.display(markdown: text, fileName: MarkdownDocument.displayName(for: fileURL),
+        panes.display(markdown: text, fileName: MarkdownDocument.displayName(for: fileURL),
                            url: fileURL, mode: openingMode)
     }
 
@@ -283,12 +214,12 @@ extension DocumentWindowController {
 
     private var canApplyExternalChange: Bool {
         !hasUnsavedEditorChanges && !isEditorCommitInFlight && !isResolvingDocumentExit
-            && mainSplit?.editorViewController.isComposing == false
+            && panes.editorViewController.isComposing == false
     }
 
     func recheckExternalChanges() {
         guard !isEditorCommitInFlight, !isResolvingDocumentExit,
-              mainSplit?.editorViewController.hasLoadedDocument == true,
+              panes.editorViewController.hasLoadedDocument,
               let read = reloadSession.beginRead(canApply: canApplyExternalChange) else { return }
         Task { @concurrent [weak self] in
             let markdown = try? MarkdownDocument.readMarkdown(from: read.fileURL)
@@ -298,10 +229,9 @@ extension DocumentWindowController {
 
     private func applyExternalRead(_ markdown: String?, read: DocumentReloadSession.Read) {
         guard reloadSession.generation == read.generation else { return }
-        let editor = mainSplit?.editorViewController
-        let ready = editor?.hasLoadedDocument == true && canApplyExternalChange
-        guard let markdown = reloadSession.receiveDiskMarkdown(markdown, for: read, canApply: ready),
-              let editor else {
+        let editor = panes.editorViewController
+        let ready = editor.hasLoadedDocument && canApplyExternalChange
+        guard let markdown = reloadSession.receiveDiskMarkdown(markdown, for: read, canApply: ready) else {
             recheckExternalChanges()
             return
         }
@@ -331,4 +261,75 @@ extension DocumentWindowController {
             }
         }
     }
+}
+
+extension DocumentWindowController {
+    private struct ContextOpenPayload {
+        let fileURL: URL
+        let appURL: URL
+    }
+
+    func contextMenuEditorItems(for fileURL: URL) -> [NSMenuItem] {
+        let candidates = editorCandidates(for: fileURL)
+        let defaultEditor = resolveDefaultEditor(among: candidates)
+
+        var items: [NSMenuItem] = []
+
+        let externalItem = NSMenuItem(
+            title: NSLocalizedString("Open with External Editor", comment: "Context menu item"),
+            action: #selector(contextLaunchEditor(_:)),
+            keyEquivalent: ""
+        )
+        externalItem.image = NSImage(systemSymbolName: "arrow.up.right.square",
+                                     accessibilityDescription: nil)
+        if let defaultEditor {
+            externalItem.target = self
+            externalItem.representedObject = ContextOpenPayload(fileURL: fileURL, appURL: defaultEditor.url)
+            externalItem.toolTip = localizedOpenIn(displayName(for: defaultEditor.url))
+        } else {
+            externalItem.isEnabled = false
+        }
+        items.append(externalItem)
+
+        let openAs = NSMenuItem(
+            title: NSLocalizedString("Open As", comment: "Context menu submenu"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        let submenu = NSMenu()
+        if candidates.isEmpty {
+            submenu.addItem(disabledItem(NSLocalizedString("No editors available", comment: "Open As empty state")))
+        } else {
+            for candidate in candidates {
+                let item = NSMenuItem(
+                    title: displayName(for: candidate.url),
+                    action: #selector(contextLaunchEditor(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = ContextOpenPayload(fileURL: fileURL, appURL: candidate.url)
+                let icon = NSWorkspace.shared.icon(forFile: candidate.url.path)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                if let defaultEditor, sameEditor(candidate, defaultEditor) {
+                    item.state = .on
+                }
+                submenu.addItem(item)
+            }
+        }
+        openAs.submenu = submenu
+        items.append(openAs)
+
+        return items
+    }
+
+    @objc private func contextLaunchEditor(_ sender: NSMenuItem) {
+        guard let payload = sender.representedObject as? ContextOpenPayload else { return }
+        if payload.fileURL.standardizedFileURL == currentFileURL?.standardizedFileURL {
+            launchCurrentDocument(with: payload.appURL)
+        } else {
+            launch(payload.fileURL, with: payload.appURL)
+        }
+    }
+
 }

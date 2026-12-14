@@ -466,7 +466,7 @@ extension ProjectNavigatorKeyboardTests {
             target.delegate?.menuNeedsUpdate?(target)
             XCTAssertFalse(target.allowsContextMenuPlugIns)
             XCTAssertFalse(target.autoenablesItems)
-            XCTAssertEqual(target.items.filter { !$0.isSeparatorItem }.count, row == 1 ? 8 : 11)
+            XCTAssertEqual(target.items.filter { !$0.isSeparatorItem }.count, row == 1 ? 8 : 12)
             XCTAssertTrue(target.items.allSatisfy { $0.menu === target })
             let first = try XCTUnwrap(target.items.first?.representedObject as? ProjectNavigatorContextMenuTarget)
             XCTAssertEqual(first.row, row)

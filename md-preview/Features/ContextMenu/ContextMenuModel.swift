@@ -21,6 +21,7 @@ enum ContextMenuItemID: String, CaseIterable {
     case newFolder
     case rename
     case showInFinder
+    case togglePinnedTab
     case copyFileContents
     case copyPath
     case moveToTrash

@@ -1,44 +1,23 @@
-import Cocoa
-
-enum NavigationScrollTarget {
-    case anchor(String)
-    case heading(Int)
-    case position(CGFloat)
-    case history(DocumentWindowController.HistoryEntry)
-}
+import AppKit
 
 final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation {
     static let didSeedKey = "MainSplitView.didSeedInitialState"
     private static let minimumSidebarWidth: CGFloat = 230
 
-    let editorViewController = EditorViewController()
-    var onSelectFile: ((URL) -> Void)?
-    var onSelectPendingDocument: ((UUID) -> Void)?
-    var onOpenMarkdownLink: ((URL, Bool) -> Void)?
-    var onLiveMetadataNeedsRefresh: (() -> Void)?
     private var sidebarCollapseObservation: NSKeyValueObservation?
     private var inspectorCollapseObservation: NSKeyValueObservation?
-    private var fileName = ""
-    private var pendingScroll: NavigationScrollTarget?
-    private var didRestoreSidebar = false
+    private let sidebarHost = DocumentPaneHost()
+    private let editorHost = DocumentPaneHost()
+    private let inspectorHost = DocumentPaneHost()
+    private weak var panes: DocumentPanes?
+    private var editorViewController: EditorViewController? { panes?.editorViewController }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-
-        let sidebarVC = SidebarViewController()
-        sidebarVC.headingAtIndex = { [weak self] index in
-            self?.editorViewController.headingMenuTarget(at: index)
-        }
-        sidebarVC.onSelectHeading = { [weak self] index, _ in
-            self?.sidebarViewController?.setActiveHeading(index)
-            self?.editorViewController.scrollToHeading(index)
-        }
-        sidebarVC.onSelectFile = { [weak self] url in self?.onSelectFile?(url) }
-        sidebarVC.onSelectPendingDocument = { [weak self] id in self?.onSelectPendingDocument?(id) }
-        let sidebar = Self.makeSidebarItem(for: sidebarVC)
-        let content = NSSplitViewItem(viewController: editorViewController)
+        let sidebar = Self.makeSidebarItem(for: sidebarHost)
+        let content = NSSplitViewItem(viewController: editorHost)
         content.minimumThickness = 420
-        let inspector = NSSplitViewItem(inspectorWithViewController: InspectorViewController())
+        let inspector = NSSplitViewItem(inspectorWithViewController: inspectorHost)
         inspector.minimumThickness = 270
         inspector.maximumThickness = 500
         inspector.isCollapsed = true
@@ -57,133 +36,40 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
             DispatchQueue.main.async { [weak self] in
                 (self?.view.window?.windowController as? DocumentWindowController)?.refreshInspectorToggleItem()
                 guard let self, self.isInspectorVisible else { return }
-                self.onLiveMetadataNeedsRefresh?()
+                self.panes?.onLiveMetadataNeedsRefresh?()
             }
         }
         splitView.autosaveName = "MainSplitView"
-
-        editorViewController.onOutlineChange = { [weak self] outline in
-            guard let self else { return }
-            if self.isInspectorVisible { self.onLiveMetadataNeedsRefresh?() }
-            self.sidebarViewController?.refreshOutline(outline: outline.tree, fileName: self.fileName)
-        }
-        editorViewController.onActiveHeadingChange = { [weak self] index in
-            self?.sidebarViewController?.setActiveHeading(index >= 0 ? index : nil)
-        }
-        editorViewController.onOpenMarkdownLink = { [weak self] url, openInNewTab in
-            self?.onOpenMarkdownLink?(url, openInNewTab)
-        }
-        editorViewController.onLoad = { [weak self] in
-            guard let self else { return }
-            self.editorViewController.restoreNavigationScroll(to: self.pendingScroll)
-            self.pendingScroll = nil
-            let controller = self.view.window?.windowController as? DocumentWindowController
-            controller?.editorDidLoad()
-            controller?.recordSuccessfulRead()
-        }
     }
 
-    func display(markdown: String, fileName: String, url: URL?, mode: EditorMode) {
+    func show(_ next: DocumentPanes) {
         loadViewIfNeeded()
-        self.fileName = fileName
-        sidebarViewController?.prepare(for: url)
-        sidebarViewController?.setActiveHeading(nil)
-        sidebarViewController?.refreshOutline(outline: [], fileName: fileName)
-        inspectorViewController?.setSelectedText(nil)
-        editorViewController.load(markdown: markdown, fileURL: url, mode: mode)
-        if isInspectorVisible { onLiveMetadataNeedsRefresh?() }
-    }
+        guard panes !== next else { return }
+        let sidebar = splitViewItems[0]
+        let inspector = splitViewItems[2]
+        panes?.sidebarCollapsed = sidebar.isCollapsed && temporarilyHidden != .sidebar
+        panes?.inspectorCollapsed = inspector.isCollapsed && temporarilyHidden != .inspector
+        panes?.prefersInspector = preferredPanel == .inspector
+        panes?.split = nil
+        panes = next
+        next.split = self
+        temporarilyHidden = nil
+        preferredPanel = next.prefersInspector ? .inspector : .sidebar
 
-    func updateInspectorSelection(_ text: String?) {
-        inspectorViewController?.setSelectedText(text)
-    }
-
-    func applyLiveInspectorUpdate(_ metadata: DocumentMetadata) {
-        var metadata = metadata
-        if editorViewController.hasLoadedDocument {
-            metadata.headingCount = editorViewController.headings.count
+        sidebarHost.show(next.sidebarViewController)
+        editorHost.show(next.editorViewController)
+        inspectorHost.show(next.inspectorViewController)
+        if #available(macOS 26.1, *) {
+            next.sidebarViewController.installNavigatorAccessories(on: sidebar)
         }
-        let editor = editorViewController
-        let version = editor.docVersion
-        let revision = editor.documentSnapshot?.details?.contentRevision
-        inspectorViewController?.locateProperty = { [weak editor] key in
-            guard let revision else { return }
-            editor?.locateProperty(key, version: version, revision: revision)
-        }
-        inspectorViewController?.display(metadata: metadata)
+        sidebar.isCollapsed = next.sidebarCollapsed
+        inspector.isCollapsed = next.inspectorCollapsed
+        reconcilePanels()
+        normalizeSidebarWidthIfNeeded()
+        if isInspectorVisible { next.onLiveMetadataNeedsRefresh?() }
     }
 
-    func openFileURLDidChange(_ url: URL) {
-        updateFileURL(url)
-        sidebarViewController?.openFileURLDidChange(url)
-        onLiveMetadataNeedsRefresh?()
-    }
-
-    func setCurrentPendingDocument(_ id: UUID?) {
-        loadViewIfNeeded()
-        sidebarViewController?.setCurrentPendingDocument(id)
-    }
-
-    func pendingDocumentDidMaterialize(_ url: URL) {
-        updateFileURL(url)
-        sidebarViewController?.pendingDocumentDidMaterialize(url)
-        onLiveMetadataNeedsRefresh?()
-    }
-
-    private func updateFileURL(_ url: URL) {
-        fileName = MarkdownDocument.displayName(for: url)
-        editorViewController.sourceFileURLDidChange(url)
-        inspectorViewController?.updateFileURL(url)
-    }
-
-    func openFolder(_ folderURL: URL, selectedFileURL: URL?, revealSidebar: Bool = true) {
-        loadViewIfNeeded()
-        sidebarViewController?.openFolder(folderURL, selectedFileURL: selectedFileURL)
-        setSidebarMode(.files)
-        if revealSidebar { showSidebar() }
-    }
-
-    func setLoadingFile(_ fileURL: URL?) {
-        sidebarViewController?.setLoadingFile(fileURL)
-        editorViewController.setLoading(fileURL != nil)
-    }
-
-    func clearContent() {
-        pendingScroll = nil
-        editorViewController.clearDocument()
-        sidebarViewController?.setActiveHeading(nil)
-        sidebarViewController?.refreshOutline(outline: [], fileName: "")
-        inspectorViewController?.setSelectedText(nil)
-    }
-
-    /// The window keeps its folder but holds no document: the page area
-    /// shows the empty page, and the inspector reports nothing.
-    func showEmptyDocumentState(onNewDocument: @escaping () -> Void, onOpenDocument: @escaping () -> Void) {
-        editorViewController.showEmptyStatePage(onNewDocument: onNewDocument, onOpenDocument: onOpenDocument)
-        if isInspectorVisible { inspectorViewController?.display(metadata: DocumentMetadata()) }
-    }
-
-    /// The open file left and nothing took its place: the tree keeps its
-    /// root and loses its selection, so the next click is a fresh open.
-    func openFileClosed() {
-        sidebarViewController?.openFileClosed()
-    }
-
-    func prepareToScrollAfterNavigation(to target: NavigationScrollTarget?) {
-        pendingScroll = target
-    }
-
-    func scrollToHeadingWhenReady(_ index: Int) {
-        if editorViewController.hasLoadedDocument { editorViewController.scrollToHeading(index) }
-        else { pendingScroll = .heading(index) }
-    }
-
-    func scrollToAnchorWhenReady(_ fragment: String) {
-        if editorViewController.hasLoadedDocument { editorViewController.scrollToAnchor(fragment) }
-        else { pendingScroll = .anchor(fragment) }
-    }
-
-    var documentPageZoom: CGFloat { editorViewController.pageZoom }
+    var documentPageZoom: CGFloat { editorViewController?.pageZoom ?? 1 }
 
     @IBAction func zoomInDocument(_ sender: Any?) {
         persistZoom(TextSizeSetting.nextZoomStep(from: documentPageZoom, increasing: true))
@@ -203,7 +89,7 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
     /// Silent adoption: this window already applied the zoom, and the other
     /// windows keep their own until the reader picks a size in Settings.
     private func persistZoom(_ factor: CGFloat) {
-        editorViewController.setZoom(factor, persist: true)
+        editorViewController?.setZoom(factor, persist: true)
         SettingsModel.shared.adoptDocumentZoom()
     }
 
@@ -278,50 +164,7 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
     func showSidebar() {
         guard let sidebar = splitViewItems.first, sidebar.isCollapsed else { return }
         reconcilePanels(showing: .sidebar)
-        editorViewController.refreshActiveHeading()
-    }
-
-    var sidebarMode: SidebarViewController.Mode {
-        sidebarViewController?.currentMode ?? .outline
-    }
-
-    func setSidebarMode(_ mode: SidebarViewController.Mode) {
-        sidebarViewController?.setMode(mode)
-        if mode == .outline { editorViewController.refreshActiveHeading() }
-    }
-
-    func focusSidebarRows() {
-        sidebarViewController?.focusRows { [weak self] in self?.editorViewController.returnFromSidebar() }
-    }
-
-    func focusPendingFileRow(_ id: UUID) {
-        guard isSidebarVisible else { return }
-        sidebarViewController?.focusPendingFileRow(id)
-    }
-
-    func revealOpenFileInNavigator() {
-        sidebarViewController?.revealOpenFile()
-    }
-
-    func applyThemeColors() {
-        editorViewController.applyAppearance()
-        sidebarViewController?.refreshRowTextColors()
-    }
-
-    func applyTextSizeSetting() {
-        editorViewController.setZoom(TextSizeSetting.currentZoom, persist: false)
-    }
-
-    func installFormattingBar(_ bar: NSView) {
-        editorViewController.installFormattingBar(bar)
-    }
-
-    func removeFormattingBar() {
-        editorViewController.removeFormattingBar()
-    }
-
-    func installFindOverlay(_ bar: NSView) {
-        editorViewController.installFindOverlay(bar)
+        editorViewController?.refreshActiveHeading()
     }
 
     @available(macOS 26.1, *)
@@ -334,7 +177,7 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
         return accessory
     }
 
-    private static func makeSidebarItem(for viewController: SidebarViewController) -> NSSplitViewItem {
+    private static func makeSidebarItem(for viewController: DocumentPaneHost) -> NSSplitViewItem {
         let item = NSSplitViewItem(sidebarWithViewController: viewController)
         item.minimumThickness = minimumSidebarWidth
         item.maximumThickness = 400
@@ -342,9 +185,6 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
         item.canCollapseFromWindowResize = false
         item.allowsFullHeightLayout = true
         item.holdingPriority = NSLayoutConstraint.Priority(260)
-        if #available(macOS 26.1, *) {
-            viewController.installNavigatorAccessories(on: item)
-        }
         return item
     }
 
@@ -358,26 +198,6 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
         }
     }
 
-    /// The project the sidebar has mounted, which the document search
-    /// palette searches.
-    var projectRootURL: URL? { sidebarViewController?.projectRootURL }
-
-    var trashHistoryNavigator: ProjectNavigatorView? {
-        sidebarViewController?.trashHistoryNavigator(inEmptyDocumentState: editorViewController.canvas.isEmpty)
-    }
-
-    func activateMainMenuOpen(eventType: NSEvent.EventType?) -> Bool {
-        sidebarViewController?.activateMainMenuOpen(eventType: eventType) ?? false
-    }
-
-    private var sidebarViewController: SidebarViewController? {
-        splitViewItems.first?.viewController as? SidebarViewController
-    }
-
-    private var inspectorViewController: InspectorViewController? {
-        splitViewItems.last?.viewController as? InspectorViewController
-    }
-
     override func viewDidAppear() {
         super.viewDidAppear()
         defer {
@@ -389,10 +209,6 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
             splitView.setPosition(Self.minimumSidebarWidth, ofDividerAt: 0)
             defaults.set(true, forKey: Self.didSeedKey)
         }
-        guard !didRestoreSidebar else { return }
-        didRestoreSidebar = true
-        splitViewItems.first?.isCollapsed = SidebarVisibility.read()
-        splitViewItems.last?.isCollapsed = true
         normalizeSidebarWidthIfNeeded()
     }
 }

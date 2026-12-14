@@ -53,7 +53,7 @@ extension DocumentWindowController {
         if menuItem.action == #selector(navigateBack(_:)) { return !backHistory.isEmpty }
         if menuItem.action == #selector(navigateForward(_:)) { return !forwardHistory.isEmpty }
         if menuItem.action == #selector(saveDocument(_:)) {
-            return canChangeEditorMode || hasPendingEditorChanges
+            return canChangeEditorMode || selected?.hasPendingEditorChanges == true
         }
         if menuItem.action == #selector(selectEditorMode(_:)) {
             menuItem.state = (menuItem.representedObject as? String) == editorMode.rawValue ? .on : .off
@@ -75,8 +75,7 @@ extension DocumentWindowController {
         if menuItem.action == #selector(toggleInspector(_:)) {
             // The title says what the click does, so the item carries no
             // check mark — the split's state is not a preference.
-            let isVisible = (documentWindow.contentViewController as? MainSplitViewController)?
-                .isInspectorVisible ?? false
+            let isVisible = mainSplit.isInspectorVisible
             menuItem.title = ViewMenuToggle.inspector.title(isVisible: isVisible)
             menuItem.state = .off
             return true

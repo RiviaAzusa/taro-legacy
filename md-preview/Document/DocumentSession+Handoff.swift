@@ -1,6 +1,6 @@
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
     func prepareHandoff(embeddingMarkdown: Bool = false, deliver: @escaping (URL, String?) -> Void) {
         guard !isResolvingDocumentExit, currentFileURL != nil || isPendingNewDocument else { return }
         if reloadSession.isApplying {
@@ -9,7 +9,8 @@ extension DocumentWindowController {
             }
             return
         }
-        guard let editor = mainSplit?.editorViewController, editor.hasLoadedDocument,
+        let editor = panes.editorViewController
+        guard editor.hasLoadedDocument,
               editor.recoveryCopy == nil, !editor.isComposing else { NSSound.beep(); return }
 
         let generation = reloadSession.generation
@@ -18,7 +19,7 @@ extension DocumentWindowController {
         // Re-read the acknowledged document before handing out its path.
         let afterSave: (EditorCommitOutcome) -> Void = { [weak self] outcome in
             guard let self, outcome == .saved, self.reloadSession.generation == generation,
-                  self.mainSplit?.editorViewController.docVersion == version,
+                  self.panes.editorViewController.docVersion == version,
                   self.currentFileURL != nil else { return }
             self.prepareHandoff(embeddingMarkdown: embeddingMarkdown, deliver: deliver)
         }
@@ -46,6 +47,9 @@ extension DocumentWindowController {
         }
     }
 
+}
+
+extension DocumentWindowController {
     func showHandoffError(_ message: String, error: Error? = nil) {
         let alert = NSAlert()
         alert.messageText = message
@@ -66,7 +70,7 @@ extension DocumentWindowController {
         documentWindow.subtitle = message
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.documentWindow.subtitle == message else { return }
-            self.updateWindowSubtitle()
+            self.selected?.updateWindowSubtitle()
         }
     }
 }

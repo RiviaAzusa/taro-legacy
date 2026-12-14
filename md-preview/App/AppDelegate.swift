@@ -54,8 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private(set) var hasFinishedLaunching = false
     private var pendingOpenURLCount = 0
     private var isTerminationSaveInProgress = false
-    private var pendingTerminationSaveCount = 0
-    private var terminationSaveFailed = false
     private let relauncher = AppRelauncher()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -204,14 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.runModal()
     }
 
-    /// `openDocument(withContentsOf:display:)` returns an existing document
-    /// unchanged. If its window was closed earlier (while the app kept
-    /// running), the document has no window controllers and `display: true`
-    /// does not create a window for it, so the file appears not to open.
-    /// Make and show a window in that case.
     private func showWindowIfNeeded(for document: NSDocument?) {
-        guard let document, document.windowControllers.isEmpty else { return }
-        document.makeWindowControllers()
+        guard let document = document as? MarkdownDocument, document.session == nil else { return }
         document.showWindows()
     }
 
@@ -225,34 +217,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return .terminateLater
         }
 
-        let controllers = NSDocumentController.shared.documents
-            .flatMap(\.windowControllers)
-            .compactMap { $0 as? DocumentWindowController }
+        let controllers = DocumentSession.all
             .filter { $0.canChangeEditorMode || $0.hasPendingEditorChanges }
         guard !controllers.isEmpty else { return .terminateNow }
 
         isTerminationSaveInProgress = true
-        pendingTerminationSaveCount = controllers.count
-        terminationSaveFailed = false
-
-        for controller in controllers {
-            controller.commitPendingEditsForTermination { [weak self, weak sender] success in
-                guard let self, let sender, self.isTerminationSaveInProgress else { return }
-                self.terminationSaveFailed = self.terminationSaveFailed || !success
-                self.pendingTerminationSaveCount -= 1
-                guard self.pendingTerminationSaveCount == 0 else { return }
-
-                let shouldTerminate = !self.terminationSaveFailed
+        func commit(_ remaining: ArraySlice<DocumentSession>) {
+            guard let controller = remaining.first else {
                 self.isTerminationSaveInProgress = false
-                self.terminationSaveFailed = false
-                sender.reply(toApplicationShouldTerminate: shouldTerminate)
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            guard controller.markdownDocument?.session === controller else { commit(remaining.dropFirst()); return }
+            if controller.hasPendingEditorChanges { controller.focusTab() }
+            controller.commitPendingEditsForTermination { success in
+                if success { DispatchQueue.main.async { commit(remaining.dropFirst()) } }
+                else {
+                    self.isTerminationSaveInProgress = false
+                    sender.reply(toApplicationShouldTerminate: false)
+                }
             }
         }
+        commit(controllers[...])
         return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        documentWindowControllers.forEach { $0.mainSplit?.editorViewController.persistScrollPosition() }
+        DocumentSession.all.forEach { $0.panes.editorViewController.persistScrollPosition() }
         ViewStateStore.shared.flushSync()
         relauncher.launchNewInstanceIfRequested()
     }
@@ -271,6 +262,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 continue
             }
             shortcutMenuBindings.attach(item, to: descriptor.id)
+            if item.action == #selector(NSWindow.performClose(_:)) {
+                item.target = self
+                item.action = #selector(closeFromMenu(_:))
+            }
+        }
+    }
+
+    @objc private func closeFromMenu(_ sender: NSMenuItem) {
+        if let controller = NSApp.keyWindow?.windowController as? DocumentWindowController {
+            controller.closeCurrent()
+        } else {
+            NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: sender)
         }
     }
 
@@ -339,9 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private var documentWindowControllers: [DocumentWindowController] {
-        NSDocumentController.shared.documents
-            .flatMap(\.windowControllers)
-            .compactMap { $0 as? DocumentWindowController }
+        NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
     }
 
     @objc private func favoriteFoldersDidChange() {
@@ -370,19 +371,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case .documentFont, .textAlignment, .readerLayout, .sourceLineNumbers:
             refreshDocumentEditorAppearance()
         case .codeWrap:
-            documentWindowControllers.forEach {
-                $0.mainSplit?.editorViewController.setDefaultCodeWrap(model.wrapsCodeBlocksByDefault)
+            DocumentSession.all.forEach {
+                $0.panes.editorViewController.setDefaultCodeWrap(model.wrapsCodeBlocksByDefault)
             }
         case .contentWidth:
             syncContentWidthMenuState()
             refreshDocumentEditorAppearance()
         case .textSize:
-            documentWindowControllers.forEach { $0.applyTextSizeSetting() }
+            DocumentSession.all.forEach { $0.panes.applyTextSizeSetting() }
         case .alwaysOnTop:
             documentWindowControllers.forEach { $0.applyAlwaysOnTopSetting() }
             settingsWindowController?.applyWindowLevel()
         case .autoSaveInterval:
-            documentWindowControllers.forEach { $0.applyAutoSaveIntervalSetting() }
+            DocumentSession.all.forEach { $0.applyAutoSaveIntervalSetting() }
             syncAutoSaveMenuState()
         case .opensDocumentsInTabs, .opensMarkdownLinksInNewWindows, .openingMode:
             break
@@ -398,15 +399,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 refreshDocumentEditorAppearance()
             }
             if change.codeWrap {
-                documentWindowControllers.forEach {
-                    $0.mainSplit?.editorViewController.setDefaultCodeWrap(model.wrapsCodeBlocksByDefault)
+                DocumentSession.all.forEach {
+                    $0.panes.editorViewController.setDefaultCodeWrap(model.wrapsCodeBlocksByDefault)
                 }
             }
             if change.autoSaveInterval {
-                documentWindowControllers.forEach { $0.applyAutoSaveIntervalSetting() }
+                DocumentSession.all.forEach { $0.applyAutoSaveIntervalSetting() }
             }
             if change.textSize {
-                documentWindowControllers.forEach { $0.applyTextSizeSetting() }
+                DocumentSession.all.forEach { $0.panes.applyTextSizeSetting() }
             }
             if change.alwaysOnTop {
                 documentWindowControllers.forEach { $0.applyAlwaysOnTopSetting() }
@@ -421,9 +422,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     /// window — native backgrounds plus the loaded preview/editor pages.
     /// Cheap enough to run on every color-well tick.
     func applyThemeColorsSetting() {
-        NSApp.windows
-            .compactMap { $0.windowController as? DocumentWindowController }
-            .forEach { $0.applyThemeColorsSetting() }
+        documentWindowControllers.forEach { $0.applyThemeColorsSetting() }
     }
 
     func refreshOpenTargetsInOpenDocuments() {
@@ -431,7 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @IBAction func openDocument(_ sender: Any?) {
-        let navigator = (NSApp.keyWindow?.windowController as? DocumentWindowController)?.mainSplit
+        let navigator = (NSApp.keyWindow?.windowController as? DocumentWindowController)?.selected?.panes
         if navigator?.activateMainMenuOpen(eventType: NSApp.currentEvent?.type) == true { return }
         NSDocumentController.shared.openDocument(sender)
     }
@@ -450,8 +449,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let palette = FileSearchPanelController(projectRoot: nil)
         palette.onOpen = { url, _, heading in
             NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { document, _, error in
-                if let heading, let controller = document?.windowControllers.first as? DocumentWindowController {
-                    controller.mainSplit?.scrollToHeadingWhenReady(heading)
+                if let heading, let controller = (document as? MarkdownDocument)?.session {
+                    controller.panes.scrollToHeadingWhenReady(heading)
                 }
                 if let error { NSApp.presentError(error) }
             }
@@ -463,11 +462,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @IBAction func performFindPanelAction(_ sender: Any?) {
-        activeDocumentWindowController?.handleFindAction(sender)
+        activeDocumentWindowController?.selected?.handleFindAction(sender)
     }
 
     @IBAction func performTextFinderAction(_ sender: Any?) {
-        activeDocumentWindowController?.handleFindAction(sender)
+        activeDocumentWindowController?.selected?.handleFindAction(sender)
     }
 
     @objc private func toggleSidebarFromMenu(_ sender: Any?) {
@@ -550,9 +549,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             if let editor = focusedDocumentEditor { return editor.hasLoadedDocument && editor.mode != .readonly }
             return NSApp.target(forAction: NSSelectorFromString("pasteAsPlainText:"), to: nil, from: menuItem) != nil
         case #selector(formatMarkdownFromMenu(_:)):
-            return activeDocumentWindowController?.canFormatMarkdown ?? false
+            return activeDocumentWindowController?.selected?.canFormatMarkdown ?? false
         case #selector(selectTabFromMenu(_:)):
-            return tabWindow(forShortcut: menuItem.tag) != nil
+            return tabForShortcut(menuItem.tag) != nil
+        case #selector(closeFromMenu(_:)):
+            return NSApp.keyWindow?.styleMask.contains(.closable) == true
+        case #selector(pinTab(_:)):
+            menuItem.title = L(activeDocumentWindowController?.selected?.tabID.isPinned == true ? "Unpin Tab" : "Pin Tab")
+            return activeDocumentWindowController?.currentFileURL != nil
+        case #selector(toggleDocumentTabs(_:)):
+            let tabs = activeDocumentWindowController
+            let visible = tabs.map { !$0.canToggle || $0.alwaysVisible } ?? false
+            menuItem.title = L(visible ? "Hide Tab Bar" : "Show Tab Bar")
+            return activeDocumentWindowController?.canToggle == true
+        case #selector(cycleDocumentTabs(_:)):
+            return (activeDocumentWindowController?.tabs.count ?? 0) > 1
         default:
             return true
         }
@@ -565,10 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if let controller = NSApp.mainWindow?.windowController as? DocumentWindowController {
             return controller
         }
-        return NSDocumentController.shared.documents
-            .flatMap(\.windowControllers)
-            .compactMap { $0 as? DocumentWindowController }
-            .first
+        return documentWindowControllers.first
     }
 
     private func scheduleDocumentPrompt(requiresNoDocuments: Bool = false) {
@@ -637,7 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func openFolder(_ url: URL) {
         if let controller = activeDocumentWindowController {
-            controller.openFolder(url)
+            controller.selected?.openFolder(url)
             return
         }
 
@@ -695,6 +703,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                   $0.action == #selector(selectTabFromMenu(_:))
               }) else { return }
 
+        let pin = windowMenu.addItem(withTitle: L("Pin Tab"), action: #selector(pinTab(_:)), keyEquivalent: "")
+        pin.target = self
+        shortcutMenuBindings.attach(pin, to: "pinTab")
+        windowMenu.addItem(withTitle: L("Show Tab Bar"), action: #selector(toggleDocumentTabs(_:)), keyEquivalent: "").target = self
+        for direction in [-1, 1] {
+            let item = windowMenu.addItem(withTitle: L(direction == 1 ? "Show Next Tab" : "Show Previous Tab"),
+                                          action: #selector(cycleDocumentTabs(_:)), keyEquivalent: "\t")
+            item.target = self
+            item.tag = direction
+            item.keyEquivalentModifierMask = direction == 1 ? [.control] : [.control, .shift]
+        }
         // Hidden, as in Safari: ⌘1–⌘8 select that tab and ⌘9 the last one.
         for number in 1...9 {
             let item = NSMenuItem(title: L(ShortcutRegistry.byID["tab.\(number)"]?.titleKey ?? ""),
@@ -710,14 +729,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func selectTabFromMenu(_ sender: NSMenuItem) {
-        tabWindow(forShortcut: sender.tag)?.makeKeyAndOrderFront(nil)
+        if let id = tabForShortcut(sender.tag) { activeDocumentWindowController?.select(id) }
     }
 
-    private func tabWindow(forShortcut number: Int) -> NSWindow? {
-        guard let windows = NSApp.mainWindow?.tabGroup?.windows,
-              windows.count > 1 else { return nil }
-        if number == 9 { return windows.last }
-        return windows.indices.contains(number - 1) ? windows[number - 1] : nil
+    private func tabForShortcut(_ number: Int) -> DocumentTab? {
+        guard let order = activeDocumentWindowController?.tabs, order.count > 1 else { return nil }
+        if number == 9 { return order.last }
+        return order.indices.contains(number - 1) ? order[number - 1] : nil
+    }
+
+    @objc private func pinTab(_ sender: Any?) {
+        if let url = activeDocumentWindowController?.currentFileURL { PinnedTabsStore.shared.toggle(url) }
+    }
+
+    @objc private func toggleDocumentTabs(_ sender: Any?) {
+        activeDocumentWindowController?.alwaysVisible.toggle()
+    }
+
+    @objc private func cycleDocumentTabs(_ sender: NSMenuItem) {
+        activeDocumentWindowController?.cycle(sender.tag)
     }
 
     private func installSearchForDocumentMenuItem() {
@@ -943,7 +973,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func refreshDocumentEditorAppearance() {
-        documentWindowControllers.forEach { $0.applyEditorAppearance() }
+        DocumentSession.all.forEach { $0.panes.editorViewController.applyAppearance() }
     }
 
     /// The built-in presets, in gallery order, applied through the same
@@ -1061,17 +1091,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard let raw = sender.representedObject as? String, let mode = EditorMode(rawValue: raw) else { return }
         // Every mode switch lands on the mode that was clicked; the check mark
         // next to the current mode is the whole feedback.
-        activeDocumentWindowController?.setEditorMode(mode)
+        activeDocumentWindowController?.selected?.setEditorMode(mode)
     }
 
     @objc private func toggleEditorSourceModeFromMenu(_ sender: Any?) {
-        activeDocumentWindowController?.toggleEditorSourceMode()
+        activeDocumentWindowController?.selected?.toggleEditorSourceMode()
     }
 
     private var focusedDocumentEditor: EditorViewController? {
         guard let window = NSApp.keyWindow, window.attachedSheet == nil,
               let controller = window.windowController as? DocumentWindowController,
-              let editor = controller.mainSplit?.editorViewController,
+              let editor = controller.selected?.panes.editorViewController,
               editor.ownsFirstResponder else { return nil }
         return editor
     }
@@ -1082,7 +1112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private var trashHistoryNavigator: ProjectNavigatorView? {
-        (NSApp.keyWindow?.windowController as? DocumentWindowController)?.mainSplit?.trashHistoryNavigator
+        (NSApp.keyWindow?.windowController as? DocumentWindowController)?.selected?.panes.trashHistoryNavigator
     }
 
     private func installEditorPasteMenuAction() {
@@ -1142,7 +1172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func formatMarkdownFromMenu(_ sender: NSMenuItem) {
         guard let command = sender.representedObject as? String else { return }
-        activeDocumentWindowController?.formatMarkdown(command)
+        activeDocumentWindowController?.selected?.formatMarkdown(command)
     }
 
     private func makeViewMenuItem(title: String,

@@ -92,9 +92,7 @@ final class AppRelauncher {
         guard !restoresWindowsAfterQuit else { return [] }
         return NSDocumentController.shared.documents.compactMap { document in
             if let fileURL = document.fileURL { return fileURL.path }
-            guard let folderURL = document.windowControllers.lazy
-                .compactMap({ ($0 as? DocumentWindowController)?.projectRootURL })
-                .first else { return nil }
+            guard let folderURL = (document as? MarkdownDocument)?.session?.projectRootURL else { return nil }
             var link = URLComponents()
             link.scheme = ExternalOpenScheme.scheme
             link.host = "file"

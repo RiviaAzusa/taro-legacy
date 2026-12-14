@@ -72,6 +72,23 @@ final class FileWatcherTests: XCTestCase {
         XCTAssertEqual(moved?.standardizedFileURL.resolvingSymlinksInPath(), final.resolvingSymlinksInPath())
     }
 
+    func testUnopenedPinFollowsRenameAndDisappearsAfterDeletion() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PinnedTabsStore(defaults: defaults)
+        store.toggle(directory)
+        XCTAssertTrue(store.paths.isEmpty)
+        store.toggle(fileURL)
+        let target = directory.appendingPathComponent("moved.md")
+        try FileManager.default.moveItem(at: fileURL, to: target)
+        try await waitUntil { store.contains(target) }
+        XCTAssertEqual(store.paths, [target.persistedPath])
+        try FileManager.default.removeItem(at: target)
+        try await waitUntil { store.paths.isEmpty }
+        XCTAssertEqual(defaults.stringArray(forKey: "PinnedTabs"), [])
+    }
+
     func testCancelStopsPendingRetries() async throws {
         var changes = 0
         let watcher = FileWatcher(url: fileURL) { changes += 1 }

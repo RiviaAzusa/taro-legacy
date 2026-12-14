@@ -1,26 +1,26 @@
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
     var isPendingNewDocument: Bool { pendingNewDocument != nil }
     var pendingDocumentID: UUID? { pendingNewDocument?.id }
 
     func registerPendingPlaceholder(_ pending: PendingNewDocument) -> PendingDocumentPlaceholder {
         let placeholder = PendingDocumentStore.shared.register(
             id: pending.id, workspaceRoot: pending.workspaceRoot)
-        mainSplit?.setCurrentPendingDocument(placeholder.id)
+        panes.setCurrentPendingDocument(placeholder.id)
         return placeholder
     }
 
     func removePendingPlaceholder() {
         guard let id = pendingDocumentID else { return }
-        mainSplit?.setCurrentPendingDocument(nil)
+        panes.setCurrentPendingDocument(nil)
         PendingDocumentStore.shared.remove(id)
     }
 
     func materializeAfterFirstEdit() {
         guard pendingNewDocument?.phase == .awaitingEdit,
               hasUnsavedEditorChanges, !isEditorCommitInFlight,
-              mainSplit?.editorViewController.isComposing == false else { return }
+              panes.editorViewController.isComposing == false else { return }
         commitEdits()
     }
 
@@ -66,13 +66,11 @@ extension DocumentWindowController {
         reloadSession.diskMarkdown = body
         reloadSession.move(to: url)
         markdownDocument?.replaceContents(markdown: body, fileURL: url)
-        documentWindow.title = MarkdownDocument.displayName(for: url)
+        title = MarkdownDocument.displayName(for: url)
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
-        mainSplit?.pendingDocumentDidMaterialize(url)
-        refreshOpenWithItem()
-        refreshOpenInLLMItem()
-        refreshOpenActionsItem()
-        updateEditToolbarItem()
+        panes.pendingDocumentDidMaterialize(url)
+        activeHost?.refreshOpenTargets()
+        activeHost?.updateEditToolbarItem()
         startWatching(url)
     }
 }
