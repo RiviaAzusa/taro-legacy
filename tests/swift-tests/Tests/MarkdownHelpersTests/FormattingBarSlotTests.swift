@@ -17,7 +17,7 @@ final class FormattingBarSlotTests: XCTestCase {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         let slot = FormattingBarSlot()
         let webView = NSView()
-        _ = EditorChromeLayout.install(in: container, chrome: NSStackView(), slot: slot, editor: webView)
+        EditorChromeLayout.install(in: container, chrome: NSStackView(), slot: slot, editor: webView)
         container.layoutSubtreeIfNeeded()
         return Chrome(container: container, webView: webView, slot: slot)
     }

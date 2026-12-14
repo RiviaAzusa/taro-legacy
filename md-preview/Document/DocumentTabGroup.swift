@@ -9,9 +9,10 @@ final class DocumentTabGroup: NSObject {
     private struct Member { weak var controller: Controller? }
     private var members: [Member] = []
     private weak var selected: Controller?
-    private var closing = false
+    private let closer = TabCloseSequence()
     func isSelected(_ controller: DocumentWindowController) -> Bool { selected === controller }
-    private let bar = DocumentTabBar()
+    private let accessory = DocumentTabAccessory()
+    private var bar: DocumentTabBar { accessory.bar }
     private let store = PinnedTabsStore.shared
     private var controllers: [Controller] { members.compactMap(\.controller) }
     var count: Int { controllers.count }
@@ -61,7 +62,7 @@ final class DocumentTabGroup: NSObject {
         }
         bar.canDetach = count > 1
         bar.show(items, selected: selected.tabID, alwaysVisible: alwaysVisible)
-        (window.contentViewController as? DocumentContentController)?.install(bar)
+        accessory.install(in: window)
         bar.updateTheme()
     }
 
@@ -110,7 +111,7 @@ final class DocumentTabGroup: NSObject {
         if selected === controller {
             // The window is already closing. Bring the neighbor up in the same frame.
             let frame = controller.documentWindow.frame
-            bar.removeFromSuperview()
+            accessory.remove()
             selected = next
             selected?.documentWindow.setFrame(frame, display: false)
             selected?.documentWindow.makeKeyAndOrderFront(nil)
@@ -122,29 +123,38 @@ final class DocumentTabGroup: NSObject {
         guard let selected else { return }
         switch selected.tabID.closeAction(in: tabs) {
         case .select(let id): select(id)
-        case .closeWindow: close(controllers)
-        case .closeTab: close([selected])
+        case .closeWindow: closeWindow()
+        case .closeTab: close(.tabs([selected.tabID]))
         }
     }
 
-    private func close(_ targets: [Controller], unpin: Bool = false) {
-        guard let first = targets.first, first.tabs === self, first.window != nil else { return }
-        guard !closing else { return }
-        let id = first.tabID
-        first.focusTab()
-        guard selected === first, first.documentWindow.attachedSheet == nil else { return }
-        closing = true
-        first.requestEndEditing { [weak self, weak first] success in
-            guard let self else { return }
-            self.closing = false
-            guard let first, success, first.tabs === self, first.tabID == id, first.window != nil else { return }
-            if unpin, let url = first.currentFileURL { self.store.remove(url) }
-            if self.selected === first, let next = self.neighbor(of: first) {
+    func closeWindow() {
+        guard let selected else { return }
+        let sessions = [selected] + controllers.filter { $0 !== selected }
+        close(.window(sessions.map(\.sessionID)))
+    }
+
+    private func close(_ request: TabCloseSequence.Request) {
+        closer.start(request, members: { [weak self] in self?.controllers ?? [] },
+                     confirm: { [weak self] owner, completion in
+            owner.focusTab()
+            guard self?.selected === owner, owner.documentWindow.attachedSheet == nil else {
+                completion(false)
+                return
+            }
+            owner.requestEndEditing { [weak owner] success in
+                // A completed sheet can still be attached during AppKit's callback.
+                if owner?.window?.attachedSheet != nil { DispatchQueue.main.async { completion(success) } }
+                else { completion(success) }
+            }
+        }, close: { [weak self] owner, unpin in
+            guard let self, owner.window != nil else { return }
+            if unpin, let file = owner.currentFileURL { self.store.remove(file) }
+            if self.selected === owner, let next = self.neighbor(of: owner) {
                 self.activate(next)
             }
-            first.documentWindow.close()
-            self.close(Array(targets.dropFirst()))
-        }
+            owner.documentWindow.close()
+        })
     }
 
     private func perform(_ action: DocumentTabBar.Action, on id: DocumentTab) {
@@ -158,12 +168,12 @@ final class DocumentTabGroup: NSObject {
         case .close:
             if case .pinned(let path) = id {
                 let url = URL(fileURLWithPath: path)
-                if let owner = Controller.openController(for: url) { owner.tabs.close([owner], unpin: true) }
+                if let owner = Controller.openController(for: url) { owner.tabs.close(.tabs([id])) }
                 else { store.remove(url) }
-            } else if let local { close([local]) }
+            } else { close(.tabs([id])) }
         case .others, .right:
             let ids = id.others(in: tabs, rightOnly: action == .right)
-            close(controllers.filter { ids.contains($0.tabID) })
+            close(.tabs(ids))
         case .detach:
             guard let local else { return }
             guard count > 1 else { return }
@@ -179,7 +189,7 @@ final class DocumentTabGroup: NSObject {
     }
 }
 
-extension DocumentWindowController {
+extension DocumentWindowController: TabCloseSession {
     var tabID: DocumentTab {
         if let path = PinnedTabsStore.shared.pinnedPath(for: currentFileURL) { return .pinned(path) }
         return .regular(sessionID)

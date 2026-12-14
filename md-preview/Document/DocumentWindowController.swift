@@ -364,7 +364,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        tabs.closeCurrent()
+        tabs.closeWindow()
         return false
     }
 

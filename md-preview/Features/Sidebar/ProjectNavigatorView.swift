@@ -634,14 +634,19 @@ final class ProjectNavigatorView: NSView {
             let renamed = url.deletingLastPathComponent().appending(path: labelName,
                 directoryHint: url.hasDirectoryPath ? .isDirectory : .notDirectory)
             do {
-                let original = URL(fileURLWithPath: url.persistedPath)
-                let controller = documentWindowController
-                let openURL = controller?.currentFileURL
-                let openPath = openURL?.persistedPath
-                try FileManager.default.moveItem(at: url, to: renamed)
-                PinnedTabsStore.shared.migrate(from: original, to: renamed)
-                finalURL = renamed
-                if !url.hasDirectoryPath {
+                if url.hasDirectoryPath {
+                    let sessions = NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+                    try DocumentFolderRename.move(from: url, to: renamed, sessions: sessions,
+                                                  fileURL: \.currentFileURL) { owner, original, newURL in
+                        owner.handleRename(to: newURL, originalURL: original)
+                    }
+                } else {
+                    let original = URL(fileURLWithPath: url.persistedPath)
+                    let controller = documentWindowController
+                    let openURL = controller?.currentFileURL
+                    let openPath = openURL?.persistedPath
+                    try FileManager.default.moveItem(at: url, to: renamed)
+                    PinnedTabsStore.shared.migrate(from: original, to: renamed)
                     let movesOpenFile = openURL == url.standardizedFileURL
                         || (openPath == original.path && renamed.persistedPath != original.path)
                     if let controller, movesOpenFile {
@@ -650,6 +655,7 @@ final class ProjectNavigatorView: NSView {
                         ViewStateStore.shared.migrateDocument(from: original, to: renamed)
                     }
                 }
+                finalURL = renamed
             } catch {
                 showError(error)
             }

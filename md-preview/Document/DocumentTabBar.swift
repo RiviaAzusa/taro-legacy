@@ -233,3 +233,26 @@ final class TabButton: NSView {
         }
     }
 }
+
+@MainActor
+final class DocumentTabAccessory {
+    private let accessory = NSTitlebarAccessoryViewController()
+    let bar = DocumentTabBar()
+
+    init() {
+        accessory.layoutAttribute = .bottom
+        accessory.view = bar
+        accessory.fullScreenMinHeight = bar.frame.height
+    }
+
+    func install(in window: NSWindow) {
+        if bar.isHidden {
+            accessory.removeFromParent()
+        } else if !window.titlebarAccessoryViewControllers.contains(accessory) {
+            accessory.removeFromParent()
+            window.addTitlebarAccessoryViewController(accessory)
+        }
+    }
+
+    func remove() { accessory.removeFromParent() }
+}

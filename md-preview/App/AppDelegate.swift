@@ -270,6 +270,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 continue
             }
             shortcutMenuBindings.attach(item, to: descriptor.id)
+            if item.action == #selector(NSWindow.performClose(_:)) {
+                item.target = self
+                item.action = #selector(closeFromMenu(_:))
+            }
+        }
+    }
+
+    @objc private func closeFromMenu(_ sender: NSMenuItem) {
+        if let controller = NSApp.keyWindow?.windowController as? DocumentWindowController {
+            controller.tabs.closeCurrent()
+        } else {
+            NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: sender)
         }
     }
 
@@ -552,6 +564,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return activeDocumentWindowController?.canFormatMarkdown ?? false
         case #selector(selectTabFromMenu(_:)):
             return tabForShortcut(menuItem.tag) != nil
+        case #selector(closeFromMenu(_:)):
+            return NSApp.keyWindow?.styleMask.contains(.closable) == true
         case #selector(pinTab(_:)):
             menuItem.title = L(activeDocumentWindowController?.tabID.isPinned == true ? "Unpin Tab" : "Pin Tab")
             return activeDocumentWindowController?.currentFileURL != nil
