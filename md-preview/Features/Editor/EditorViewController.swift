@@ -1178,9 +1178,9 @@ extension EditorViewController {
             case .toggleCodeWrapping: self.nodeAction("wrap", snapshot.target)
             case .deleteImage, .deleteCodeBlock, .deleteMermaid: self.nodeAction("delete", snapshot.target)
             case .adjustImageSize, .changeCodeLanguage, .editMermaid: self.nodeAction("edit", snapshot.target)
-            case .findSelection: window.findSelection(snapshot.selectionText ?? "")
+            case .findSelection: window.selected?.findSelection(snapshot.selectionText ?? "")
             case .addLink, .editLink, .insertLink:
-                window.showLinkEditor(at: bookmark.arguments)
+                window.selected?.showLinkEditor(at: bookmark.arguments)
             case .copyAsPlainText: ContextMenuPasteboard.copyText(snapshot.selectionText ?? "")
             case .copy, .cut:
                 guard let text = snapshot.markdown, !text.isEmpty else { return }

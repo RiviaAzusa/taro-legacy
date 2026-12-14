@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+Find.swift
+//  DocumentSession+Find.swift
 //  md-preview
 //
 //  The search toolbar item and the find bar.
@@ -19,14 +19,23 @@ extension DocumentWindowController {
         item.preferredWidthForSearchField = 320
         item.searchField.placeholderString = searchInDocument
         item.searchField.sendsSearchStringImmediately = true
-        item.searchField.target = self
-        item.searchField.action = #selector(searchFieldDidChange(_:))
-        item.searchField.delegate = self
         searchField = item.searchField
+        bindSearchField()
         return item
     }
 
-    @objc private func searchFieldDidChange(_ sender: NSSearchField) {
+    func bindSearchField() {
+        searchField?.target = selected
+        searchField?.action = #selector(DocumentSession.searchFieldDidChange(_:))
+        searchField?.delegate = selected
+        searchField?.stringValue = selected?.toolbarQuery ?? ""
+    }
+}
+
+extension DocumentSession {
+    private var searchField: NSSearchField? { activeHost?.searchField }
+
+    @objc fileprivate func searchFieldDidChange(_ sender: NSSearchField) {
         // Coalesce per-keystroke finds — running the full DOM rewrite + JS
         // round-trip on every char is the dominant stall source on big docs.
         // Empty queries (e.g. user cleared the field) bypass the debounce so
@@ -65,6 +74,7 @@ extension DocumentWindowController {
     }
 
     func resetDocumentFind() {
+        toolbarQuery = ""
         searchField?.stringValue = ""
         findBar?.searchField.isHidden = true
         runFind(query: "")
@@ -74,9 +84,9 @@ extension DocumentWindowController {
         pendingFindWork?.cancel()
         pendingFindWork = nil
         lastFindQuery = query
-        let editor = mainSplit?.editorViewController
+        let editor = panes.editorViewController
         if step && query == appliedFind.text && appliedFind.mode == searchMode {
-            editor?.moveFind(backwards: backwards)
+            editor.moveFind(backwards: backwards)
             return
         }
         appliedFind.set(query, mode: searchMode, recordingTo: recordQuery ? NSPasteboard(name: .find) : nil)
@@ -84,7 +94,7 @@ extension DocumentWindowController {
             if findBar?.searchField.isHidden == false { findBar?.update(matchCount: 0, currentIndex: 0) }
             else { setFindBarVisible(false) }
         }
-        editor?.find(query, beginsWith: searchMode == .beginsWith, queryID: appliedFind.id)
+        editor.find(query, beginsWith: searchMode == .beginsWith, queryID: appliedFind.id)
     }
 
     func control(_ control: NSControl,
@@ -124,7 +134,7 @@ extension DocumentWindowController {
     /// AppKit pins the native tab bar below every accessory, so an
     /// accessory find bar sat above the tabs and shoved them down on every
     /// appearance. The overlay never reflows the layout — see
-    /// DocumentWindowController.editBar.
+    /// DocumentSession.editBar.
     /// Built on the first search, not at window setup: the bar is hidden
     /// until then and cost ~20 ms on the launch path.
     func installFindBar() {
@@ -166,7 +176,7 @@ extension DocumentWindowController {
             hairline.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         container.isHidden = true
-        mainSplit?.installFindOverlay(container)
+        panes.installFindOverlay(container)
         findBarOverlay = container
     }
 
@@ -188,18 +198,10 @@ extension DocumentWindowController {
         appliedFind.set("", mode: searchMode, recordingTo: nil)
         findBar?.searchField.isHidden = true
         setFindBarVisible(false)
-        mainSplit?.editorViewController.finishFind(cancel: cancel)
+        panes.editorViewController.finishFind(cancel: cancel)
         if !isShowingEmptyState {
-            mainSplit?.editorViewController.focusEditor()
+            panes.editorViewController.focusEditor()
         }
-    }
-
-    @IBAction func performFindPanelAction(_ sender: Any?) {
-        handleFindAction(sender)
-    }
-
-    @IBAction override func performTextFinderAction(_ sender: Any?) {
-        handleFindAction(sender)
     }
 
     func handleFindAction(_ sender: Any?) {
@@ -246,4 +248,15 @@ extension DocumentWindowController {
         documentWindow.makeFirstResponder(searchField)
         searchField.selectText(nil)
     }
+}
+
+extension DocumentWindowController {
+    @IBAction func performFindPanelAction(_ sender: Any?) {
+        selected?.handleFindAction(sender)
+    }
+
+    @IBAction override func performTextFinderAction(_ sender: Any?) {
+        selected?.handleFindAction(sender)
+    }
+
 }

@@ -175,6 +175,11 @@ final class TabButton: NSView {
     override func mouseExited(with event: NSEvent) { hovering = false }
     override func menu(for event: NSEvent) -> NSMenu? { bar?.menu(for: item) }
     override func accessibilityPerformPress() -> Bool { bar?.select?(item.id); return true }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = bar?.menu(for: item) else { return false }
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.minY), in: self)
+        return true
+    }
 
     override func mouseDown(with event: NSEvent) {
         start = event.locationInWindow

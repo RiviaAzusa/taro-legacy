@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+EmptyState.swift
+//  DocumentSession+EmptyState.swift
 //  md-preview
 //
 //  What happens to windows whose document left for the Trash.
@@ -7,17 +7,15 @@
 
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
     var isShowingEmptyState: Bool {
-        mainSplit?.editorViewController.canvas.isEmpty == true
+        panes.editorViewController.canvas.isEmpty == true
     }
 
     /// The windows whose open document is `url` itself or inside it, so a
     /// file or folder about to be trashed can say what it takes with it.
-    static func windows(showingDocumentAt url: URL) -> [DocumentWindowController] {
-        NSDocumentController.shared.documents
-            .flatMap(\.windowControllers)
-            .compactMap { $0 as? DocumentWindowController }
+    static func windows(showingDocumentAt url: URL) -> [DocumentSession] {
+        all
             .filter { $0.showsDocument(at: url) }
     }
 
@@ -42,12 +40,12 @@ extension DocumentWindowController {
         // counted as a tab while the others decide.
         for controller in controllers { controller.endDocumentSession() }
         for controller in controllers {
-            let isOnlyTab = controller.tabs.count <= 1
+            let isOnlyTab = controller.host.count <= 1
             let disposition = DocumentTrashResolution.disposition(
-                isOnlyTab: isOnlyTab, hasFolder: controller.mainSplit?.projectRootURL != nil)
+                isOnlyTab: isOnlyTab, hasFolder: controller.panes.projectRootURL != nil)
             switch disposition {
             case .showEmptyState: controller.showEmptyDocumentState()
-            case .closeWindow: controller.documentWindow.close()
+            case .closeWindow: controller.markdownDocument?.close()
             }
         }
     }
@@ -70,7 +68,7 @@ extension DocumentWindowController {
         fileWatcher = nil
         backHistory.removeAll()
         forwardHistory.removeAll()
-        updateNavigationItem()
+        activeHost?.updateNavigationItem()
         resetDocumentFind()
     }
 
@@ -79,13 +77,13 @@ extension DocumentWindowController {
     /// document. The document object stays, unbound, as the shell of the
     /// window; the next file opened here takes it over.
     func showEmptyDocumentState() {
-        guard let split = mainSplit else { return }
+        let split = panes
         endDocumentSession()
         if let document = markdownDocument {
             document.replaceContents(markdown: "")
             document.replaceFileURL(nil)
         }
-        defer { tabs.refresh() }
+        defer { host.refresh() }
         split.clearContent()
         // Run after clearContent() so find-bar teardown runs synchronously
         // once hasLoadedDocument is false, rather than racing docVersion.
@@ -97,13 +95,11 @@ extension DocumentWindowController {
         // The tree is the way forward from here; show it.
         split.setSidebarMode(.files)
         split.showSidebar()
-        documentWindow.title = split.projectRootURL
+        title = split.projectRootURL
             .map { FileManager.default.displayName(atPath: $0.path) }
             ?? "Taro"
         updateWindowSubtitle()
-        refreshOpenWithItem()
-        refreshOpenInLLMItem()
-        refreshOpenActionsItem()
+        activeHost?.refreshOpenTargets()
         updateEditorModeUI()
     }
 
@@ -111,6 +107,6 @@ extension DocumentWindowController {
     /// empty page — as a tab would, without the extra window.
     func showPendingDocument(inPlaceWith workspace: URL) {
         pendingNewDocument = PendingNewDocument(workspaceRoot: workspace)
-        display(markdown: "", fileURL: nil, tabHost: nil)
+        display(markdown: "", fileURL: nil)
     }
 }

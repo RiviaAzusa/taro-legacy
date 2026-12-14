@@ -19,6 +19,7 @@ final class MarkdownDocument: NSDocument {
         folderStorage.withLock { $0 }
     }
 
+    private(set) var session: DocumentSession?
     var newDocumentWorkspace: URL?
     weak var newDocumentTabHost: NSWindow?
 
@@ -41,6 +42,7 @@ final class MarkdownDocument: NSDocument {
     }
 
     override func makeWindowControllers() {
+        guard session == nil else { return }
         let signpost = LaunchSignposts.begin("makeWindowController")
         defer { LaunchSignposts.end(signpost) }
         let workspace = folderURL ?? (fileURL == nil ? newDocumentWorkspace : nil)
@@ -50,14 +52,29 @@ final class MarkdownDocument: NSDocument {
 
         let placements = (NSDocumentController.shared as? MarkdownDocumentController)?.openPlacements
         let placement = fileURL.flatMap { placements?.consume(for: $0) }
-        let controller = DocumentWindowController()
-        addWindowController(controller)
+        let host = DocumentWindowController.destination(preferredHost: tabHost, placement: placement)
+        let session = DocumentSession(document: self, host: host)
+        self.session = session
         if let workspace {
-            controller.pendingNewDocument = PendingNewDocument(workspaceRoot: workspace)
-            controller.display(markdown: "", fileURL: nil, tabHost: tabHost)
+            session.pendingNewDocument = PendingNewDocument(workspaceRoot: workspace)
+            session.display(markdown: "", fileURL: nil)
         } else {
-            controller.display(markdown: markdown, fileURL: fileURL, placement: placement)
+            session.display(markdown: markdown, fileURL: fileURL)
         }
+    }
+
+    override func showWindows() {
+        if session == nil { makeWindowControllers() }
+        session?.focusTab()
+    }
+
+    override func close() {
+        if let session {
+            self.session = nil
+            session.host.remove(session)
+            session.finish()
+        }
+        super.close()
     }
 
     nonisolated func prepareFolderWindow(_ folder: URL) {

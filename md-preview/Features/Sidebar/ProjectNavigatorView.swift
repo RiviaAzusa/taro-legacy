@@ -244,14 +244,15 @@ final class ProjectNavigatorView: NSView {
     /// bottom accessories.
     @available(macOS 26.1, *)
     func installAccessories(on item: NSSplitViewItem) {
-        guard topAccessory == nil else { return }
-        let top = MainSplitViewController.makeSoftEdgeAccessory(for: topBar)
-        let bottom = MainSplitViewController.makeSoftEdgeAccessory(for: bottomBar)
+        let top = topAccessory as? NSSplitViewItemAccessoryViewController
+            ?? MainSplitViewController.makeSoftEdgeAccessory(for: topBar)
+        let bottom = bottomAccessory as? NSSplitViewItemAccessoryViewController
+            ?? MainSplitViewController.makeSoftEdgeAccessory(for: bottomBar)
         topAccessory = top
         bottomAccessory = bottom
         updateBarVisibility()
-        item.addTopAlignedAccessoryViewController(top)
-        item.addBottomAlignedAccessoryViewController(bottom)
+        item.topAlignedAccessoryViewControllers = [top]
+        item.bottomAlignedAccessoryViewControllers = [bottom]
     }
 
     /// The tip follows the folder button: on screen, in the key window.
@@ -612,16 +613,15 @@ final class ProjectNavigatorView: NSView {
         renameSession = nil
         let url = session.url
         var finalURL = url
-        var openFileRename: (controller: DocumentWindowController, original: URL)?
+        var openFileRename: (controller: DocumentSession, original: URL)?
         let labelName = Self.normalizedName(label.stringValue, for: url)
         if let placeholderID {
             label.stringValue = url.lastPathComponent
             if commit, labelName != url.lastPathComponent,
                PendingDocumentStore.shared.rename(placeholderID, to: labelName) {
-                let owner = NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+                let owner = DocumentSession.all
                     .first { $0.pendingDocumentID == placeholderID }
-                owner?.documentWindow.title = (labelName as NSString).deletingPathExtension
-                owner?.tabs.refresh()
+                owner?.title = (labelName as NSString).deletingPathExtension
             }
             if folderChangedWhileRenaming {
                 folderChangedWhileRenaming = false
@@ -635,14 +635,14 @@ final class ProjectNavigatorView: NSView {
                 directoryHint: url.hasDirectoryPath ? .isDirectory : .notDirectory)
             do {
                 if url.hasDirectoryPath {
-                    let sessions = NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+                    let sessions = DocumentSession.all
                     try DocumentFolderRename.move(from: url, to: renamed, sessions: sessions,
                                                   fileURL: \.currentFileURL) { owner, original, newURL in
                         owner.handleRename(to: newURL, originalURL: original)
                     }
                 } else {
                     let original = URL(fileURLWithPath: url.persistedPath)
-                    let controller = documentWindowController
+                    let controller = DocumentSession.openController(for: url)
                     let openURL = controller?.currentFileURL
                     let openPath = openURL?.persistedPath
                     try FileManager.default.moveItem(at: url, to: renamed)
@@ -674,7 +674,7 @@ final class ProjectNavigatorView: NSView {
         } else {
             let accepted = commit && (finalURL != url || labelName == url.lastPathComponent)
             session.finish(at: finalURL, committed: accepted, reveal: { self.reveal($0) }, onSelectFile: { [weak self] url in
-                self?.documentWindowController?.present(url: url, intent: .normal, newlyCreated: true)
+                self?.documentSession?.present(url: url, intent: .normal, newlyCreated: true)
             })
         }
     }
@@ -984,15 +984,15 @@ final class ProjectNavigatorView: NSView {
 
     private func showPreview(_ node: FileNode) {
         guard let window else { return }
-        let owner: DocumentWindowController?
+        let owner: DocumentSession?
         if let id = node.placeholderID {
-            owner = NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+            owner = DocumentSession.all
                 .first { $0.pendingDocumentID == id }
         } else {
-            owner = DocumentWindowController.openController(for: node.url)
+            owner = DocumentSession.openController(for: node.url)
         }
         let draft = node.placeholderID != nil || owner?.hasPendingEditorChanges == true
-            ? owner?.mainSplit?.editorViewController.documentSnapshot?.markdown ?? "" : nil
+            ? owner?.panes.editorViewController.documentSnapshot?.markdown ?? "" : nil
         let panel = preview ?? NavigatorPreviewPanel()
         panel.displayFile(node.url, draft: draft)
         if panel.parent == nil {
@@ -1019,7 +1019,7 @@ final class ProjectNavigatorView: NSView {
             toggleExpansion(of: node)
         } else {
             if openInNewTab {
-                documentWindowController?.openInNewTab(node.url)
+                documentSession?.openInNewTab(node.url)
                 return
             }
             outlineView.activateFile(node.url, current: currentFileURL, onSelect: onSelectFile)
@@ -1052,13 +1052,13 @@ final class ProjectNavigatorView: NSView {
 
     @objc private func openInNewTab(_ sender: NSMenuItem) {
         guard let url = menuItemURL(sender),
-              let controller = documentWindowController else { return }
+              let controller = documentSession else { return }
         controller.openInNewTab(url)
     }
 
     @objc private func openInNewWindow(_ sender: NSMenuItem) {
         guard let url = menuItemURL(sender),
-              let controller = documentWindowController else { return }
+              let controller = documentSession else { return }
         controller.openInNewWindow(url)
     }
 
@@ -1178,13 +1178,12 @@ final class ProjectNavigatorView: NSView {
     @objc private func copyContents(_ sender: NSMenuItem) {
         guard let url = menuItemURL(sender) else { return }
         let change = NSPasteboard.general.changeCount
-        let controllers = NSDocumentController.shared.documents.flatMap(\.windowControllers)
-            .compactMap { $0 as? DocumentWindowController }
-        let current = window?.windowController as? DocumentWindowController
+        let controllers = DocumentSession.all
+        let current = (window?.windowController as? DocumentWindowController)?.selected
         if let owner = ([current].compactMap { $0 } + controllers).first(where: {
             $0.currentFileURL?.standardizedFileURL == url.standardizedFileURL
         }) {
-            guard let editor = owner.mainSplit?.editorViewController else { NSSound.beep(); return }
+            let editor = owner.panes.editorViewController
             editor.fetchMarkdownSnapshot { [weak owner] snapshot in
                 guard NSPasteboard.general.changeCount == change,
                       owner?.currentFileURL?.standardizedFileURL == url.standardizedFileURL else { return }
@@ -1280,7 +1279,7 @@ final class ProjectNavigatorView: NSView {
         if reasons.contains(.unsavedDocuments) {
             messages.append(NSLocalizedString("Open documents affected by this move have unsaved changes. Those changes will be lost.",
                                               comment: "Trash unsaved changes confirmation"))
-        } else if !DocumentWindowController.windows(showingDocumentAt: url).isEmpty {
+        } else if !DocumentSession.windows(showingDocumentAt: url).isEmpty {
             messages.append(NSLocalizedString("Documents inside it that are open in Taro will be closed.",
                                               comment: "Trash folder confirmation message"))
         }
@@ -1308,8 +1307,8 @@ final class ProjectNavigatorView: NSView {
                 throw CocoaError(.userCancelled)
             }
             // Recheck on retries from the access panel, when another window may have changed.
-            let hasUnsavedDocuments = DocumentWindowController.windows(showingDocumentAt: url).contains {
-                $0.hasPendingEditorChanges || $0.mainSplit?.editorViewController.isComposing == true
+            let hasUnsavedDocuments = DocumentSession.windows(showingDocumentAt: url).contains {
+                $0.hasPendingEditorChanges || $0.panes.editorViewController.isComposing == true
             }
             let reasons = DocumentTrashResolution.confirmation(for: url, hasUnsavedDocuments: hasUnsavedDocuments)
             if !reasons.isSubset(of: confirmed) { return .confirmation(reasons) }
@@ -1339,7 +1338,7 @@ final class ProjectNavigatorView: NSView {
     }
 
     private func didRestore(_ url: URL) {
-        documentWindowController?.mainSplit?.setSidebarMode(.files)
+        documentSession?.panes.setSidebarMode(.files)
         handleFolderChange(changedDirectory: url.deletingLastPathComponent())
         if reveal(url) == nil, isFiltering {
             filterBar.clearFilter()
@@ -1348,7 +1347,7 @@ final class ProjectNavigatorView: NSView {
     }
 
     private func didTrash(_ url: URL) {
-        DocumentWindowController.documentsLeftForTrash(at: url)
+        DocumentSession.documentsLeftForTrash(at: url)
         handleFolderChange(changedDirectory: url.deletingLastPathComponent())
         // With nothing selected — the open file was the item — the folder
         // above takes the selection, as it does in Finder.
@@ -1379,7 +1378,7 @@ extension ProjectNavigatorView {
         let url = node.url
         let editorItems = node.isDirectory
             ? []
-            : documentWindowController?.contextMenuEditorItems(for: url) ?? []
+            : documentSession?.host.contextMenuEditorItems(for: url) ?? []
         let context: ContextMenuContext
         if node.isDirectory {
             context = .sidebarFolder(
@@ -1430,8 +1429,8 @@ extension ProjectNavigatorView {
         return .init(builder: builder, resolved: resolved, target: target, overrides: editorItemOverrides)
     }
 
-    private var documentWindowController: DocumentWindowController? {
-        outlineView.window?.windowController as? DocumentWindowController
+    private var documentSession: DocumentSession? {
+        (outlineView.window?.windowController as? DocumentWindowController)?.selected
     }
 
     /// Theme accent for the selected file row before macOS 27 — the link

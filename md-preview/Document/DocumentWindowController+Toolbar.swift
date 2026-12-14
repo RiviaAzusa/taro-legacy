@@ -239,11 +239,11 @@ extension DocumentWindowController {
     }
 
     @objc func navigateBack(_ sender: Any?) {
-        if let entry = backHistory.last { present(url: entry.url, intent: .back) }
+        if let entry = backHistory.last { selected?.present(url: entry.url, intent: .back) }
     }
 
     @objc func navigateForward(_ sender: Any?) {
-        if let entry = forwardHistory.last { present(url: entry.url, intent: .forward) }
+        if let entry = forwardHistory.last { selected?.present(url: entry.url, intent: .forward) }
     }
 
     func updateNavigationItem() {
@@ -349,7 +349,7 @@ extension DocumentWindowController {
     }
 
     @objc private func copyMarkdownAction(_ sender: Any?) {
-        guard let editor = mainSplit?.editorViewController else { return }
+        guard let editor = selected?.panes.editorViewController else { return }
         editor.fetchMarkdown { [weak self] markdown in
             guard let markdown, !markdown.isEmpty else {
                 NSSound.beep()
@@ -420,7 +420,7 @@ extension DocumentWindowController {
     }
 
     @objc private func zoomSegmentAction(_ sender: NSToolbarItemGroup) {
-        guard let split = mainSplit else { return }
+        let split = mainSplit
         switch sender.selectedIndex {
         case 0: split.zoomOutDocument(sender)
         case 1: split.zoomInDocument(sender)
@@ -459,16 +459,13 @@ extension DocumentWindowController {
         }
         let host = NSHostingController(rootView: ThemesPopoverView(
             decreaseTextSize: { [weak self] in
-                self?.mainSplit?
-                    .zoomOutDocument(nil)
+                self?.mainSplit.zoomOutDocument(nil)
             },
             increaseTextSize: { [weak self] in
-                self?.mainSplit?
-                    .zoomInDocument(nil)
+                self?.mainSplit.zoomInDocument(nil)
             },
             currentZoom: { [weak self] in
-                self?.mainSplit?
-                    .documentPageZoom ?? 1.0
+                self?.mainSplit.documentPageZoom ?? 1.0
             },
             openCustomize: { [weak self] in
                 self?.themesPopover?.close()
@@ -533,13 +530,12 @@ extension DocumentWindowController {
     /// View menu's Show/Hide Inspector item. One path, so the button's
     /// pressed state and the item's title always describe the same split.
     @objc func toggleInspector(_ sender: Any?) {
-        guard let split = mainSplit else { return }
+        let split = mainSplit
         setInspectorToggleSelected(split.toggleInspector())
     }
 
     func refreshInspectorToggleItem() {
-        let isVisible = mainSplit?
-            .isInspectorVisible ?? false
+        let isVisible = mainSplit.isInspectorVisible
         setInspectorToggleSelected(isVisible)
     }
 

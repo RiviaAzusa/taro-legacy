@@ -308,7 +308,7 @@ extension DocumentWindowController {
     }
 
     private func openInLLM(_ candidate: LLMCandidate) {
-        prepareHandoff(embeddingMarkdown: candidate.target.handoff == .claudeCodeDesktop) { [weak self] url, body in
+        selected?.prepareHandoff(embeddingMarkdown: candidate.target.handoff == .claudeCodeDesktop) { [weak self] url, body in
             self?.sendToLLM(candidate, fileURL: url, markdown: body)
         }
     }
@@ -561,7 +561,7 @@ extension DocumentWindowController {
     }
 
     func launchCurrentDocument(with appURL: URL) {
-        prepareHandoff { [weak self] url, _ in self?.launch(url, with: appURL) }
+        selected?.prepareHandoff { [weak self] url, _ in self?.launch(url, with: appURL) }
     }
 
     func launch(_ fileURL: URL, with appURL: URL) {

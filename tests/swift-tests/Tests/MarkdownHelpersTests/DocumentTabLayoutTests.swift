@@ -10,10 +10,10 @@ final class DocumentTabLayoutTests: XCTestCase {
                               styleMask: [.titled, .resizable, .closable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.tabbingMode = .disallowed
-        window.toolbar = NSToolbar(identifier: UUID().uuidString)
+        let toolbar = NSToolbar(identifier: UUID().uuidString)
+        window.toolbar = toolbar
         let split = NSSplitViewController()
-        let sidebar = NSViewController()
-        sidebar.view = NSView()
+        let sidebar = DocumentPaneHost()
         let side = NSSplitViewItem(sidebarWithViewController: sidebar)
         side.minimumThickness = 230
         side.canCollapse = true
@@ -29,7 +29,9 @@ final class DocumentTabLayoutTests: XCTestCase {
         let find = NSView()
         EditorOverlayLayout.pinFindOverlay(find, in: editor.view, above: canvas, topAnchorView: canvas)
         find.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        split.addSplitViewItem(NSSplitViewItem(viewController: editor))
+        let editorHost = DocumentPaneHost()
+        editorHost.show(editor)
+        split.addSplitViewItem(NSSplitViewItem(viewController: editorHost))
         let content = DocumentContentController(split: split)
         window.contentViewController = content
         let accessory = DocumentTabAccessory()
@@ -68,11 +70,43 @@ final class DocumentTabLayoutTests: XCTestCase {
         check([pin, regular])
         let other = NSViewController()
         other.view = NSView(frame: content.view.frame)
-        window.contentViewController = other
-        window.contentViewController = content
+        let titlebar = window.titlebarAccessoryViewControllers
+        editorHost.show(other)
+        XCTAssertNil(editor.view.window)
+        XCTAssertNil(editor.parent)
+        XCTAssertTrue(other.view.window === window)
+        editorHost.show(editor)
+        XCTAssertTrue(window.toolbar === toolbar)
+        XCTAssertTrue(window.contentViewController === content)
+        XCTAssertTrue(split.splitViewItems.first === side)
+        XCTAssertEqual(window.titlebarAccessoryViewControllers, titlebar)
         check([pin, regular])
         side.isCollapsed = true
         check([pin])
         accessory.remove()
+    }
+
+    func testSidebarSwitchOnlyReplacesHostedPane() {
+        _ = NSApplication.shared
+        let sidebar = DocumentPaneHost()
+        let accessory = NSViewController()
+        sidebar.addChild(accessory)
+        let first = NSViewController()
+        let second = NSViewController()
+        first.view = NSView()
+        second.view = NSView()
+        for pane in [first, second, first, second] {
+            sidebar.show(pane)
+            XCTAssertEqual(sidebar.view.subviews, [pane.view])
+            XCTAssertTrue(accessory.parent === sidebar)
+            XCTAssertTrue(pane.parent === sidebar)
+            XCTAssertEqual(sidebar.children.count, 2)
+        }
+        let detached = DocumentPaneHost()
+        sidebar.show(first)
+        detached.show(second)
+        XCTAssertEqual(sidebar.view.subviews, [first.view])
+        XCTAssertEqual(detached.view.subviews, [second.view])
+        XCTAssertTrue(second.parent === detached)
     }
 }

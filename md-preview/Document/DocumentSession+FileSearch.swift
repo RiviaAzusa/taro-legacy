@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+FileSearch.swift
+//  DocumentSession+FileSearch.swift
 //  md-preview
 //
 //  Wires the Search for Document palette to the window: which project it
@@ -8,23 +8,16 @@
 
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
 
     /// The folder the sidebar has mounted. The search palette looks at exactly
     /// this, so what it offers always agrees with what the navigator shows.
     var projectRootURL: URL? {
-        mainSplit?.projectRootURL
+        panes.projectRootURL
     }
 
-    /// File → Add to Favorites: adds the file sidebar's folder to the
-    /// favorites, or removes it.
-    @objc func toggleFolderInFavorites(_ sender: Any?) {
-        guard let folder = projectRootURL else { return }
-        FavoriteFolders.toggle(folder)
-    }
-
-    @objc func searchForDocument(_ sender: Any?) {
-        guard let split = mainSplit else { return }
+    func searchForDocument(_ sender: Any?) {
+        let split = panes
         // Keep modal document operations in control of keyboard focus.
         guard documentWindow.attachedSheet == nil else {
             NSSound.beep()
@@ -46,6 +39,29 @@ extension DocumentWindowController {
         palette.onDismiss = { [weak self] in self?.fileSearchPalette = nil }
         fileSearchPalette = palette
         palette.present(relativeTo: documentWindow)
+    }
+
+    func openSearchResult(_ url: URL, in target: FileSearchPanelController.OpenTarget, heading: Int?) {
+        if let id = pendingDocumentID, PendingDocumentStore.shared.placeholder(id)?.url == url {
+            if let heading { panes.scrollToHeadingWhenReady(heading) }
+        } else if target == .currentTab || Self.openController(for: url) != nil {
+            present(url: url, intent: .normal, heading: heading)
+        } else {
+            openDocumentWindow(for: url, placement: target, heading: heading)
+        }
+    }
+}
+
+extension DocumentWindowController {
+    /// File → Add to Favorites: adds the file sidebar's folder to the
+    /// favorites, or removes it.
+    @objc func toggleFolderInFavorites(_ sender: Any?) {
+        guard let folder = projectRootURL else { return }
+        FavoriteFolders.toggle(folder)
+    }
+
+    @objc func searchForDocument(_ sender: Any?) {
+        selected?.searchForDocument(sender)
     }
 
     /// Offered in Customize Toolbar but deliberately absent from the default
@@ -73,13 +89,4 @@ extension DocumentWindowController {
         return true
     }
 
-    func openSearchResult(_ url: URL, in target: FileSearchPanelController.OpenTarget, heading: Int?) {
-        if let id = pendingDocumentID, PendingDocumentStore.shared.placeholder(id)?.url == url {
-            if let heading { mainSplit?.scrollToHeadingWhenReady(heading) }
-        } else if target == .currentTab || Self.openController(for: url) != nil {
-            present(url: url, intent: .normal, heading: heading)
-        } else {
-            openDocumentWindow(for: url, placement: target, heading: heading)
-        }
-    }
 }

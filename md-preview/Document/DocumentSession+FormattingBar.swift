@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+FormattingBar.swift
+//  DocumentSession+FormattingBar.swift
 //  md-preview
 //
 //  The formatting accessory bar shown while editing.
@@ -8,7 +8,7 @@
 import Cocoa
 import SwiftUI
 
-extension DocumentWindowController {
+extension DocumentSession {
     // MARK: Formatting bar
 
     /// Common Markdown actions shown while editing. macOS 26+ gets Xcode's
@@ -115,7 +115,7 @@ extension DocumentWindowController {
             ])
         }
 
-        mainSplit?.installFormattingBar(container)
+        panes.installFormattingBar(container)
         editBar = container
         updateSourceModeButton()
     }
@@ -243,7 +243,7 @@ extension DocumentWindowController {
             guard let self, let headings else { return }
             link?.isHidden = width < 450
             groupStack?.spacing = width < 480 ? 4 : 8
-            self.updateHeadingButton(headings, level: self.mainSplit?.editorViewController.formatting?.heading ?? 0,
+            self.updateHeadingButton(headings, level: self.panes.editorViewController.formatting?.heading ?? 0,
                                      width: width)
         }
         container.cursorContentView = groups
@@ -270,7 +270,7 @@ extension DocumentWindowController {
             container.heightAnchor.constraint(equalToConstant: FormattingBarMetrics.slotHeight),
         ])
 
-        mainSplit?.installFormattingBar(container)
+        panes.installFormattingBar(container)
         editBar = container
         updateSourceModeButton()
     }
@@ -407,7 +407,7 @@ extension DocumentWindowController {
         guard editBar != nil else { return }
         // The row itself stays: its height is what keeps the page from
         // jumping between modes.
-        mainSplit?.removeFormattingBar()
+        panes.removeFormattingBar()
         editBar = nil
     }
 
@@ -415,7 +415,7 @@ extension DocumentWindowController {
     /// and refreshes the toolbar pencil state.
     func dismissEditChrome() {
         hideEditAccessory()
-        updateEditToolbarItem()
+        activeHost?.updateEditToolbarItem()
     }
 
     @objc private func formatCommand(_ sender: NSButton) {
@@ -432,7 +432,8 @@ extension DocumentWindowController {
             if view.identifier?.rawValue == "link" { return view }
             return view.subviews.lazy.compactMap { linkButton(in: $0) }.first
         }
-        guard let editor = mainSplit?.editorViewController, documentWindow.attachedSheet == nil else { return }
+        let editor = panes.editorViewController
+        guard documentWindow.attachedSheet == nil else { return }
         let sender = editBar.flatMap(linkButton) ?? editor.view
         formattingPopover?.close()
         let popover = NSPopover()
@@ -506,7 +507,8 @@ extension DocumentWindowController {
     @available(macOS 26.0, *)
     private func showListPopover(_ sender: NSButton) {
         formattingPopover?.close()
-        guard sender.window != nil, let editor = mainSplit?.editorViewController else { return }
+        guard sender.window != nil else { return }
+        let editor = panes.editorViewController
         let popover = NSPopover()
         popover.behavior = .transient
         formattingPopover = popover
@@ -528,7 +530,7 @@ extension DocumentWindowController {
             self.formattingPopover = nil
             return
         }
-        guard let editor = mainSplit?.editorViewController else { return }
+        let editor = panes.editorViewController
         let popover = NSPopover()
         popover.behavior = .transient
         formattingPopover = popover
@@ -621,7 +623,7 @@ extension DocumentWindowController {
                               keyEquivalent: "")
         item.target = self
         item.representedObject = command
-        item.state = mainSplit?.editorViewController.formatting?.commands.contains(command) == true ? .on : .off
+        item.state = panes.editorViewController.formatting?.commands.contains(command) == true ? .on : .off
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         menu.addItem(item)
     }
@@ -642,15 +644,18 @@ extension DocumentWindowController {
         formatMarkdown("h\(sender.tag)")
     }
 
+}
+
+extension DocumentWindowController {
     /// File > Save (⌘S): save pending edits in either mode without switching modes.
     /// Intercepts the responder chain ahead of MarkdownDocument, whose
     /// NSDocument save machinery stays disabled.
     @IBAction func saveDocument(_ sender: Any?) {
-        guard canChangeEditorMode || hasPendingEditorChanges else {
+        guard canChangeEditorMode || selected?.hasPendingEditorChanges == true else {
             NSSound.beep()
             return
         }
-        commitEdits()
+        selected?.commitEdits()
     }
 }
 

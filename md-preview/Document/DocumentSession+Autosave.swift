@@ -1,5 +1,5 @@
 //
-//  DocumentWindowController+Autosave.swift
+//  DocumentSession+Autosave.swift
 //  md-preview
 //
 //  Automatic saving of edited documents.
@@ -7,7 +7,7 @@
 
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
     // MARK: - Autosave
 
     func applyAutoSaveIntervalSetting() {
@@ -20,10 +20,10 @@ extension DocumentWindowController {
         guard autoSaveTimer == nil,
               !isResolvingDocumentExit,
               currentFileURL != nil,
-              mainSplit?.editorViewController.hasLoadedDocument == true,
+              panes.editorViewController.hasLoadedDocument,
               hasUnsavedEditorChanges,
               let interval = AutoSaveSetting.interval else { return }
-        guard !autoSaveSession.deferIfComposing(mainSplit?.editorViewController.isComposing == true) else { return }
+        guard !autoSaveSession.deferIfComposing(panes.editorViewController.isComposing) else { return }
         let timerID = UUID()
         autoSaveTimerID = timerID
         autoSaveTimer = Timer.scheduledTimer(
@@ -50,7 +50,7 @@ extension DocumentWindowController {
               !isEditorCommitInFlight,
               !isResolvingDocumentExit,
               currentFileURL != nil else { return }
-        guard !autoSaveSession.deferIfComposing(mainSplit?.editorViewController.isComposing == true) else { return }
+        guard !autoSaveSession.deferIfComposing(panes.editorViewController.isComposing) else { return }
 
         let generation = reloadSession.generation
         isPerformingAutomaticSave = true
@@ -68,6 +68,7 @@ extension DocumentWindowController {
     }
 
     func updateWindowSubtitle() {
+        guard isSelected else { return }
         if let pendingNewDocument, !hasUnsavedEditorChanges {
             documentWindow.subtitle = String(format: NSLocalizedString("First edit will save to %@",
                 comment: "Destination of a new document"), pendingNewDocument.workspaceRoot.lastPathComponent)

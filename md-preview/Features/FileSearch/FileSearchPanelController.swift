@@ -334,8 +334,8 @@ final class FileSearchPanelController: NSViewController {
         view.window?.makeFirstResponder(queryField)
         refreshResults()
         let host = view.window?.parent?.windowController as? DocumentWindowController
-        let existing = url == currentURL ? host : DocumentWindowController.openController(for: url)
-        if let editor = existing?.mainSplit?.editorViewController, editor.hasLoadedDocument {
+        let existing = url == currentURL ? host?.selected : DocumentSession.openController(for: url)
+        if let editor = existing?.panes.editorViewController, editor.hasLoadedDocument {
             let headings = editor.headings.map { MarkdownTOC.RawHeading(level: $0.level, title: $0.text, sourceLine: 0) }
             outline?.entries = FileSearchResults.outlineEntries(for: url, tree: MarkdownTOC.buildTree(headings))
             refreshResults()
@@ -381,7 +381,7 @@ final class FileSearchPanelController: NSViewController {
         debounce?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.refreshResults() }
         debounce = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + DocumentWindowController.findDebounceDelay,
+        DispatchQueue.main.asyncAfter(deadline: .now() + DocumentSession.findDebounceDelay,
                                       execute: work)
     }
 
@@ -732,7 +732,7 @@ extension FileSearchPanelController: NSTableViewDataSource, NSTableViewDelegate 
                        pathRanges: match?.pathRanges ?? [],
                        icon: NSWorkspace.shared.icon(forFile: entry.url.path))
         cell.onOutline = outline == nil ? { [weak self] in self?.showOutline(entry.url) } : nil
-        if outline == nil, let controller = DocumentWindowController.openController(for: entry.url),
+        if outline == nil, let controller = DocumentSession.openController(for: entry.url),
            controller.documentWindow !== view.window?.parent {
             let label = NSLocalizedString("Open in another tab", comment: "Search result status")
             cell.appendStatus(label)

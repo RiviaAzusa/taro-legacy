@@ -1,8 +1,8 @@
 import Cocoa
 
-extension DocumentWindowController {
+extension DocumentSession {
     func connectEditor() {
-        guard let split = mainSplit else { return }
+        let split = panes
         let editor = split.editorViewController
         editor.pendingImageDestination = { [weak self] in
             guard let id = self?.pendingDocumentID else { return nil }
@@ -39,13 +39,14 @@ extension DocumentWindowController {
         editor.onModeChange = { [weak self] in self?.updateEditorModeUI() }
         editor.onSelectionChange = { [weak self] formatting, selection in
             self?.updateFormattingSelection(heading: formatting.heading ?? 0, commands: formatting.commands)
-            self?.mainSplit?.updateInspectorSelection(selection)
+            self?.panes.updateInspectorSelection(selection)
         }
         split.onLiveMetadataNeedsRefresh = { [weak self] in self?.scheduleInspectorRefresh() }
     }
 
     func scheduleInspectorRefresh() {
-        guard let split = mainSplit, split.isInspectorVisible else { return }
+        let split = panes
+        guard split.isInspectorVisible else { return }
         pendingInspectorComputation?.cancel()
         guard pendingInspectorRefresh == nil else { return }
         let work = DispatchWorkItem { [weak self, weak split] in
@@ -60,12 +61,12 @@ extension DocumentWindowController {
             let work = DispatchWorkItem { @Sendable [weak self] in
                 let metadata = DocumentMetadata.make(url: fileURL, snapshot: snapshot)
                 DispatchQueue.main.async {
-                    guard let self, let split = self.mainSplit, split.isInspectorVisible,
+                    guard let self, self.panes.isInspectorVisible,
                           self.currentFileURL == fileURL,
-                          split.editorViewController.docVersion == version,
-                          split.editorViewController.mode == mode,
+                          self.panes.editorViewController.docVersion == version,
+                          self.panes.editorViewController.mode == mode,
                           self.liveDocumentSnapshot?.details?.contentRevision == revision else { return }
-                    split.applyLiveInspectorUpdate(metadata)
+                    self.panes.applyLiveInspectorUpdate(metadata)
                 }
             }
             self.pendingInspectorComputation = work
@@ -100,7 +101,8 @@ extension DocumentWindowController {
             }
             return
         }
-        guard let editor = mainSplit?.editorViewController, editor.hasLoadedDocument else {
+        let editor = panes.editorViewController
+        guard editor.hasLoadedDocument else {
             guard hasPendingEditorChanges else { completion(true); return }
             pendingDocumentExitCompletions.append(completion)
             isResolvingDocumentExit = true
@@ -114,7 +116,7 @@ extension DocumentWindowController {
         editor.fetchDirty { [weak self] dirty in
             guard let self else { return }
             guard let dirty else {
-                if self.mainSplit?.editorViewController.recoveryCopy != nil {
+                if self.panes.editorViewController.recoveryCopy != nil {
                     self.resolveDocumentExit(forNavigation: forNavigation)
                 } else {
                     self.finishDocumentExit(false)
@@ -185,12 +187,13 @@ extension DocumentWindowController {
             pendingEditorCommitRequested = true
             return
         }
-        if !isPerformingAutomaticSave, let copy = mainSplit?.editorViewController.recoveryCopy {
+        if !isPerformingAutomaticSave, let copy = panes.editorViewController.recoveryCopy {
             isEditorCommitInFlight = true
             exportRecoveryCopy(copy)
             return
         }
-        guard let editor = mainSplit?.editorViewController, editor.hasLoadedDocument else {
+        let editor = panes.editorViewController
+        guard editor.hasLoadedDocument else {
             finishEditorCommit(hasUnsavedEditorChanges ? .failed : .saved)
             return
         }
@@ -300,7 +303,7 @@ extension DocumentWindowController {
 
         if forNavigation && AutoSaveSession.shouldSaveOnNavigation(
             enabled: AutoSaveSetting.interval != nil, hasFile: currentFileURL != nil,
-            recovering: mainSplit?.editorViewController.recoveryCopy != nil
+            recovering: panes.editorViewController.recoveryCopy != nil
         ) {
             completion(.save)
             return
@@ -321,7 +324,7 @@ extension DocumentWindowController {
             ),
             fileName
         )
-        if mainSplit?.editorViewController.recoveryCopy != nil {
+        if panes.editorViewController.recoveryCopy != nil {
             alert.messageText = NSLocalizedString("The Markdown editor could not load.", comment: "Editor load error")
             alert.informativeText = recoveryCopyExplanation
             alert.addButton(withTitle: recoveryCopyTitle)
@@ -330,7 +333,7 @@ extension DocumentWindowController {
         }
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Alert button"))
         alert.addButton(withTitle: NSLocalizedString("Don’t Save", comment: "Alert button"))
-        if !tabs.isSelected(self) { focusTab() }
+        if !isSelected { focusTab() }
         alert.beginSheetModal(for: documentWindow) { response in
             switch response {
             case .alertFirstButtonReturn:

@@ -18,3 +18,24 @@ final class DocumentContentController: NSViewController {
         view.addSubview(split.view)
     }
 }
+
+/// The split items stay attached to the window while their children change.
+final class DocumentPaneHost: NSViewController {
+    private weak var current: NSViewController?
+
+    override func loadView() {
+        view = NSView()
+    }
+
+    func show(_ controller: NSViewController) {
+        if let previous = current {
+            previous.view.removeFromSuperview()
+            previous.removeFromParent()
+        }
+        current = controller
+        addChild(controller)
+        controller.view.frame = view.bounds
+        controller.view.autoresizingMask = [.width, .height]
+        view.addSubview(controller.view)
+    }
+}

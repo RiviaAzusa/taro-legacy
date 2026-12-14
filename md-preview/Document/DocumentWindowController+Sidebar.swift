@@ -182,17 +182,8 @@ extension DocumentWindowController {
         currentSidebarMenuState()
     }
 
-    func applyEditorAppearance() {
-        mainSplit?.editorViewController.applyAppearance()
-    }
-
-    func applyTextSizeSetting() {
-        mainSplit?
-            .applyTextSizeSetting()
-    }
-
     private func currentSidebarMenuState() -> (sidebarVisible: Bool, mode: SidebarViewController.Mode) {
-        let split = mainSplit
+        let split = selected?.panes
         let sidebarVisible = split?.isSidebarVisible ?? false
         let mode = split?.sidebarMode ?? .outline
         return (sidebarVisible, mode)
@@ -205,12 +196,12 @@ extension DocumentWindowController {
     }
 
     @objc func toggleSidebarFromMenu(_ sender: Any?) {
-        mainSplit?.toggleSidebar()
+        mainSplit.toggleSidebar()
         syncSidebarToolbarState()
     }
 
     @objc func selectOutlineMode(_ sender: Any?) {
-        guard let split = mainSplit else { return }
+        guard let split = selected?.panes else { return }
         split.setSidebarMode(.outline)
         SidebarVisibility.write(false)
         split.showSidebar()
@@ -219,7 +210,7 @@ extension DocumentWindowController {
     }
 
     @objc func selectFilesMode(_ sender: Any?) {
-        guard let split = mainSplit else { return }
+        guard let split = selected?.panes else { return }
         split.setSidebarMode(.files)
         SidebarVisibility.write(false)
         split.showSidebar()
@@ -230,6 +221,6 @@ extension DocumentWindowController {
     /// Shows the file tree with the open file's row expanded to and in view.
     func revealOpenFileInNavigator() {
         selectFilesMode(nil)
-        mainSplit?.revealOpenFileInNavigator()
+        selected?.panes.revealOpenFileInNavigator()
     }
 }
