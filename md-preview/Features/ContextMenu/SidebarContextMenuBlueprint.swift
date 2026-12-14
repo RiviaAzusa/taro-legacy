@@ -30,6 +30,7 @@ extension ContextMenuBlueprint {
                         ),
                     ]])
                 ),
+                ContextMenuItemSpec(id: .togglePinnedTab, titleKey: "Pin to Tab Bar", symbolName: "pin"),
             ],
             [
                 ContextMenuItemSpec(id: .newFile, titleKey: "New File", symbolName: "doc.badge.plus"),

@@ -420,7 +420,7 @@ extension DocumentWindowController {
     }
 
     @objc private func zoomSegmentAction(_ sender: NSToolbarItemGroup) {
-        guard let split = documentWindow.contentViewController as? MainSplitViewController else { return }
+        guard let split = mainSplit else { return }
         switch sender.selectedIndex {
         case 0: split.zoomOutDocument(sender)
         case 1: split.zoomInDocument(sender)
@@ -459,15 +459,15 @@ extension DocumentWindowController {
         }
         let host = NSHostingController(rootView: ThemesPopoverView(
             decreaseTextSize: { [weak self] in
-                (self?.documentWindow.contentViewController as? MainSplitViewController)?
+                self?.mainSplit?
                     .zoomOutDocument(nil)
             },
             increaseTextSize: { [weak self] in
-                (self?.documentWindow.contentViewController as? MainSplitViewController)?
+                self?.mainSplit?
                     .zoomInDocument(nil)
             },
             currentZoom: { [weak self] in
-                (self?.documentWindow.contentViewController as? MainSplitViewController)?
+                self?.mainSplit?
                     .documentPageZoom ?? 1.0
             },
             openCustomize: { [weak self] in
@@ -533,12 +533,12 @@ extension DocumentWindowController {
     /// View menu's Show/Hide Inspector item. One path, so the button's
     /// pressed state and the item's title always describe the same split.
     @objc func toggleInspector(_ sender: Any?) {
-        guard let split = documentWindow.contentViewController as? MainSplitViewController else { return }
+        guard let split = mainSplit else { return }
         setInspectorToggleSelected(split.toggleInspector())
     }
 
     func refreshInspectorToggleItem() {
-        let isVisible = (documentWindow.contentViewController as? MainSplitViewController)?
+        let isVisible = mainSplit?
             .isInspectorVisible ?? false
         setInspectorToggleSelected(isVisible)
     }

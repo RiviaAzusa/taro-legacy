@@ -618,9 +618,10 @@ final class ProjectNavigatorView: NSView {
             label.stringValue = url.lastPathComponent
             if commit, labelName != url.lastPathComponent,
                PendingDocumentStore.shared.rename(placeholderID, to: labelName) {
-                NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
-                    .first { $0.pendingDocumentID == placeholderID }?.documentWindow.title =
-                    (labelName as NSString).deletingPathExtension
+                let owner = NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+                    .first { $0.pendingDocumentID == placeholderID }
+                owner?.documentWindow.title = (labelName as NSString).deletingPathExtension
+                owner?.tabs.refresh()
             }
             if folderChangedWhileRenaming {
                 folderChangedWhileRenaming = false
@@ -638,6 +639,7 @@ final class ProjectNavigatorView: NSView {
                 let openURL = controller?.currentFileURL
                 let openPath = openURL?.persistedPath
                 try FileManager.default.moveItem(at: url, to: renamed)
+                PinnedTabsStore.shared.migrate(from: original, to: renamed)
                 finalURL = renamed
                 if !url.hasDirectoryPath {
                     let movesOpenFile = openURL == url.standardizedFileURL
@@ -1038,6 +1040,10 @@ final class ProjectNavigatorView: NSView {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
+    @objc private func togglePinnedTab(_ sender: NSMenuItem) {
+        if let url = menuItemURL(sender) { PinnedTabsStore.shared.toggle(url) }
+    }
+
     @objc private func openInNewTab(_ sender: NSMenuItem) {
         guard let url = menuItemURL(sender),
               let controller = documentWindowController else { return }
@@ -1383,7 +1389,16 @@ extension ProjectNavigatorView {
         for (id, item) in zip([ContextMenuItemID.openWithExternalEditor, .openAs], editorItems) {
             editorItemOverrides[id] = item
         }
+        if !node.isDirectory && PinnedTabsStore.shared.contains(url) {
+            let item = NSMenuItem(title: NSLocalizedString("Unpin Tab", comment: ""),
+                                  action: #selector(togglePinnedTab(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.image = NSImage(systemSymbolName: "pin.slash", accessibilityDescription: nil)
+            editorItemOverrides[.togglePinnedTab] = item
+        }
         let builder = AppKitContextMenuBuilder(target: self, actions: [
+            .togglePinnedTab: #selector(togglePinnedTab(_:)),
             .openInNewTab: #selector(openInNewTab(_:)),
             .openInNewWindow: #selector(openInNewWindow(_:)),
             .newFile: #selector(newFileFromContextMenu(_:)),

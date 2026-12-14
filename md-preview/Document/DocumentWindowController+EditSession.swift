@@ -330,6 +330,7 @@ extension DocumentWindowController {
         }
         alert.addButton(withTitle: NSLocalizedString("Cancel", comment: "Alert button"))
         alert.addButton(withTitle: NSLocalizedString("Don’t Save", comment: "Alert button"))
+        if !tabs.isSelected(self) { focusTab() }
         alert.beginSheetModal(for: documentWindow) { response in
             switch response {
             case .alertFirstButtonReturn:

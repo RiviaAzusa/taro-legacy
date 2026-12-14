@@ -54,8 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private(set) var hasFinishedLaunching = false
     private var pendingOpenURLCount = 0
     private var isTerminationSaveInProgress = false
-    private var pendingTerminationSaveCount = 0
-    private var terminationSaveFailed = false
     private let relauncher = AppRelauncher()
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -232,22 +230,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         guard !controllers.isEmpty else { return .terminateNow }
 
         isTerminationSaveInProgress = true
-        pendingTerminationSaveCount = controllers.count
-        terminationSaveFailed = false
-
-        for controller in controllers {
-            controller.commitPendingEditsForTermination { [weak self, weak sender] success in
-                guard let self, let sender, self.isTerminationSaveInProgress else { return }
-                self.terminationSaveFailed = self.terminationSaveFailed || !success
-                self.pendingTerminationSaveCount -= 1
-                guard self.pendingTerminationSaveCount == 0 else { return }
-
-                let shouldTerminate = !self.terminationSaveFailed
+        func commit(_ remaining: ArraySlice<DocumentWindowController>) {
+            guard let controller = remaining.first else {
                 self.isTerminationSaveInProgress = false
-                self.terminationSaveFailed = false
-                sender.reply(toApplicationShouldTerminate: shouldTerminate)
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            guard controller.window != nil else { commit(remaining.dropFirst()); return }
+            if controller.hasPendingEditorChanges { controller.focusTab() }
+            controller.commitPendingEditsForTermination { success in
+                if success { commit(remaining.dropFirst()) }
+                else {
+                    self.isTerminationSaveInProgress = false
+                    sender.reply(toApplicationShouldTerminate: false)
+                }
             }
         }
+        commit(controllers[...])
         return .terminateLater
     }
 
@@ -552,7 +551,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         case #selector(formatMarkdownFromMenu(_:)):
             return activeDocumentWindowController?.canFormatMarkdown ?? false
         case #selector(selectTabFromMenu(_:)):
-            return tabWindow(forShortcut: menuItem.tag) != nil
+            return tabForShortcut(menuItem.tag) != nil
+        case #selector(pinTab(_:)):
+            menuItem.title = L(activeDocumentWindowController?.tabID.isPinned == true ? "Unpin Tab" : "Pin Tab")
+            return activeDocumentWindowController?.currentFileURL != nil
+        case #selector(toggleDocumentTabs(_:)):
+            let tabs = activeDocumentWindowController?.tabs
+            let visible = tabs.map { !$0.canToggle || $0.alwaysVisible } ?? false
+            menuItem.title = L(visible ? "Hide Tab Bar" : "Show Tab Bar")
+            return activeDocumentWindowController?.tabs.canToggle == true
+        case #selector(cycleDocumentTabs(_:)):
+            return (activeDocumentWindowController?.tabs.tabs.count ?? 0) > 1
         default:
             return true
         }
@@ -568,7 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return NSDocumentController.shared.documents
             .flatMap(\.windowControllers)
             .compactMap { $0 as? DocumentWindowController }
-            .first
+            .first { $0.tabs.isSelected($0) }
     }
 
     private func scheduleDocumentPrompt(requiresNoDocuments: Bool = false) {
@@ -695,6 +704,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                   $0.action == #selector(selectTabFromMenu(_:))
               }) else { return }
 
+        let pin = windowMenu.addItem(withTitle: L("Pin Tab"), action: #selector(pinTab(_:)), keyEquivalent: "")
+        pin.target = self
+        shortcutMenuBindings.attach(pin, to: "pinTab")
+        windowMenu.addItem(withTitle: L("Show Tab Bar"), action: #selector(toggleDocumentTabs(_:)), keyEquivalent: "").target = self
+        for direction in [-1, 1] {
+            let item = windowMenu.addItem(withTitle: L(direction == 1 ? "Show Next Tab" : "Show Previous Tab"),
+                                          action: #selector(cycleDocumentTabs(_:)), keyEquivalent: "\t")
+            item.target = self
+            item.tag = direction
+            item.keyEquivalentModifierMask = direction == 1 ? [.control] : [.control, .shift]
+        }
         // Hidden, as in Safari: ⌘1–⌘8 select that tab and ⌘9 the last one.
         for number in 1...9 {
             let item = NSMenuItem(title: L(ShortcutRegistry.byID["tab.\(number)"]?.titleKey ?? ""),
@@ -710,14 +730,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     @objc private func selectTabFromMenu(_ sender: NSMenuItem) {
-        tabWindow(forShortcut: sender.tag)?.makeKeyAndOrderFront(nil)
+        if let id = tabForShortcut(sender.tag) { activeDocumentWindowController?.tabs.select(id) }
     }
 
-    private func tabWindow(forShortcut number: Int) -> NSWindow? {
-        guard let windows = NSApp.mainWindow?.tabGroup?.windows,
-              windows.count > 1 else { return nil }
-        if number == 9 { return windows.last }
-        return windows.indices.contains(number - 1) ? windows[number - 1] : nil
+    private func tabForShortcut(_ number: Int) -> DocumentTab? {
+        guard let order = activeDocumentWindowController?.tabs.tabs, order.count > 1 else { return nil }
+        if number == 9 { return order.last }
+        return order.indices.contains(number - 1) ? order[number - 1] : nil
+    }
+
+    @objc private func pinTab(_ sender: Any?) {
+        if let url = activeDocumentWindowController?.currentFileURL { PinnedTabsStore.shared.toggle(url) }
+    }
+
+    @objc private func toggleDocumentTabs(_ sender: Any?) {
+        activeDocumentWindowController?.tabs.alwaysVisible.toggle()
+    }
+
+    @objc private func cycleDocumentTabs(_ sender: NSMenuItem) {
+        activeDocumentWindowController?.tabs.cycle(sender.tag)
     }
 
     private func installSearchForDocumentMenuItem() {

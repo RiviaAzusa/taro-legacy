@@ -2,7 +2,7 @@ import Cocoa
 
 extension DocumentWindowController {
     var mainSplit: MainSplitViewController? {
-        documentWindow.contentViewController as? MainSplitViewController
+        (documentWindow.contentViewController as? DocumentContentController)?.split
     }
 
     var editorMode: EditorMode { mainSplit?.editorViewController.mode ?? .wysiwyg }

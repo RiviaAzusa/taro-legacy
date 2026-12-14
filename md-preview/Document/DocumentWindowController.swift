@@ -56,7 +56,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     var fileWatcher: FileWatcher?
     private let fullscreenToolbarTheme = FullscreenToolbarTheme()
     private var chromeAppearanceObservation: NSKeyValueObservation?
-    private var chromeTabCount = 1
+    weak var lastTabResponder: NSView?
+    let sessionID = UUID()
+    var tabs = DocumentTabGroup()
     var isInspectorToggleSelected = false
     weak var openActionsItem: NSMenuToolbarItem?
     weak var openWithItem: NSMenuToolbarItem?
@@ -106,16 +108,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
                 if !isEditorCommitInFlight { stopAutoSaveTimer() }
             }
             documentWindow.isDocumentEdited = hasUnsavedEditorChanges
+            tabs.refresh()
             updateWindowSubtitle()
         }
     }
-    /// The formatting bar shown while editing. Not a titlebar accessory:
-    /// AppKit pins the native tab bar to the bottom of the titlebar, below
-    /// every accessory, so a bar mounted there sits above the tabs and its
-    /// mount/unmount shoves the tab bar up and down. Instead the bar is an
-    /// overlay in the content host, pinned to the window's
-    /// contentLayoutGuide — always directly below the tab bar (or the
-    /// toolbar when no tabs are shown), and the tab bar never moves.
     weak var editBar: NSView?
     weak var copyItem: NSToolbarItem?
     var copyFeedbackWork: DispatchWorkItem?
@@ -194,8 +190,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         documentWindow.collectionBehavior.insert(.fullScreenPrimary)
         applyAlwaysOnTopLevel(isFullScreen: false)
         documentWindow.delegate = self
-        documentWindow.tabbingIdentifier = "MarkdownDocumentWindow"
-        documentWindow.tabbingMode = .automatic
+        documentWindow.tabbingMode = .disallowed
         let split = MainSplitViewController()
         split.onSelectFile = { [weak self] url in
             self?.present(url: url, intent: .normal, focusEditor: false)
@@ -208,7 +203,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
             _ = self.commitNavigation(to: url, intent: .normal)
         }
         split.onOpenMarkdownLink = { [weak self] url, openInNewTab in
-            if openInNewTab {
+            if openInNewTab || self?.tabID.isPinned == true {
                 self?.openInNewTab(url)
             } else if SettingsModel.shared.opensMarkdownLinksInNewWindows {
                 self?.openInNewWindow(url)
@@ -216,11 +211,20 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
                 self?.present(url: url)
             }
         }
-        documentWindow.contentViewController = split
+        documentWindow.contentViewController = DocumentContentController(split: split)
         documentWindow.setContentSize(NSSize(width: 1100, height: 720))
         documentWindow.center()
         documentWindow.setFrameAutosaveName("MainWindow")
         applyChromeTheme(refreshBackground: true)
+        observeWindowAppearance()
+    }
+
+    func prepareForTabSwitch() {
+        chromeAppearanceObservation = nil
+        fullscreenToolbarTheme.restore()
+    }
+
+    func observeWindowAppearance() {
         chromeAppearanceObservation = documentWindow.observe(\.effectiveAppearance) { [weak self] _, _ in
             // Let AppKit propagate inherited appearance to the other tabs first.
             DispatchQueue.main.async { [weak self] in
@@ -286,25 +290,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     }
 
     private func applyChromeTheme(refreshBackground: Bool = false) {
-        let tabGroup = documentWindow.tabGroup
-        let windows = tabGroup?.windows ?? [documentWindow]
-        let selected = tabGroup?.selectedWindow ?? documentWindow
-        chromeTabCount = windows.count
-        let colors = ThemeColorsSetting.current
-        for window in windows {
-            if refreshBackground { applyWindowBackgroundTheme(to: window) }
-            DocumentTitlebarTheme.apply(to: window, colors: colors)
-            // The tab bar lives in the selected window only; the others find
-            // nothing and leave it alone.
-            (window.windowController as? DocumentWindowController)?.applyTabBarTheme(colors: colors)
-            if window !== selected {
-                // Release the old tint before the selected toolbar can adopt its host.
-                (window.windowController as? DocumentWindowController)?.fullscreenToolbarTheme.restore()
-            }
-        }
+        if refreshBackground { applyWindowBackgroundTheme(to: documentWindow) }
+        DocumentTitlebarTheme.apply(to: documentWindow, colors: ThemeColorsSetting.current)
+        if tabs.isSelected(self) { tabs.refresh() }
         (editBar as? EditAccessoryContainerView)?.updateFullscreenBackground()
         (findBarOverlay as? EditAccessoryContainerView)?.updateFullscreenBackground()
-        (selected.windowController as? DocumentWindowController)?.updateFullscreenToolbarTheme()
+        updateFullscreenToolbarTheme()
     }
 
     private func updateFullscreenToolbarTheme() {
@@ -320,25 +311,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         )
     }
 
-    /// The Liquid Glass tab bar (macOS 26) gives way to the theme's page
-    /// color the way the titlebar does. AppKit re-shows parts of it on tab,
-    /// selection, and key-state changes, so this runs at every window update.
-    /// Window ▸ Show Tab Bar can also keep the bar visible for a single window.
-    private func applyTabBarTheme(colors: ThemeColorsSetting = ThemeColorsSetting.current) {
-        guard let tabGroup = documentWindow.tabGroup,
-              tabGroup.isTabBarVisible || tabGroup.windows.count > 1 else { return }
-        DocumentTabBarTheme.shared.update(window: documentWindow, colors: colors)
-    }
-
     func windowDidUpdate(_ notification: Notification) {
-        // AppKit has no tab-count notification. This is a fallback for changes
-        // outside explicit tab attachment and key/main window notifications.
-        if chromeTabCount != (documentWindow.tabGroup?.windows.count ?? 1) {
-            applyChromeTheme()
-            return
-        }
-        // Showing a single tab's bar can leave the tab count unchanged.
-        applyTabBarTheme()
         // AppKit can create or replace the detached toolbar after the full-screen
         // notification. Refresh at window updates, with no timer or global scan.
         updateFullscreenToolbarTheme()
@@ -352,57 +325,27 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         applyChromeTheme()
     }
 
-    /// `NSDocument.showWindows()` calls this after `display(markdown:fileURL:)`
-    /// has already ordered the window front. AppKit's implementation would
-    /// still run its tab-placement search (a window-server query, ~30 ms on
-    /// the launch turn) for a window that is already on screen.
     override func showWindow(_ sender: Any?) {
-        if let window, window.isVisible {
-            window.makeKeyAndOrderFront(sender)
-            return
-        }
-        super.showWindow(sender)
+        focusTab()
     }
 
-    /// AppKit's automatic tab placement runs when NSDocument shows its
-    /// windows — but this controller orders the window front itself (from
-    /// makeWindowControllers, before showWindows), so the window is already
-    /// visible and placement never happens on its own. Join the frontmost
-    /// document window's tab group explicitly on first show instead — but
-    /// only when the request has a host, when this app's own "Open documents
-    /// in tabs" preference is on, or when the system
-    /// "Prefer tabs when opening documents" setting asks for it. Plain
-    /// opens (Finder, ⌘O, recents) otherwise get their own window.
     private func attachToExistingTabGroupIfNeeded(preferredHost: NSWindow?, placement: DocumentOpenPlacements.Request?) {
-        if placement?.strategy == .newWindow {
-            documentWindow.tabbingMode = .disallowed
-            return
-        }
+        if documentWindow.isVisible { tabs.refresh(); return }
+        if placement?.strategy == .newWindow { tabs.add(self); return }
         if let host = placement?.host ?? preferredHost,
-           host.isVisible || host.tabGroup?.windows.contains(where: \.isVisible) == true {
-            host.addTabbedWindow(documentWindow, ordered: .above)
-            applyChromeTheme()
+           let owner = host.windowController as? DocumentWindowController,
+           host.isVisible, host.attachedSheet == nil {
+            owner.tabs.add(self)
             return
         }
-        if placement?.strategy == .newTab {
-            // A tab request belongs to its original host, which may have closed during the read.
-            documentWindow.tabbingMode = .disallowed
+        guard placement?.strategy != .newTab,
+              let host = ([NSApp.mainWindow] + NSApp.orderedWindows).compactMap({ $0 }).first(where: {
+                  $0 !== documentWindow && $0.isVisible && $0.attachedSheet == nil
+                      && $0.windowController is DocumentWindowController
+              }), let owner = host.windowController as? DocumentWindowController else {
+            tabs.add(self)
             return
         }
-        guard !documentWindow.isVisible,
-              // `orderedWindows` asks the window server; `windows` does not.
-              // The first window of a launch has no host to join.
-              NSApp.windows.contains(where: {
-                  $0 !== documentWindow && $0.isVisible
-                      && $0.tabbingIdentifier == documentWindow.tabbingIdentifier
-              }),
-              let host = ([NSApp.mainWindow] + NSApp.orderedWindows)
-                  .compactMap({ $0 })
-                  .first(where: {
-                      $0 !== documentWindow
-                          && $0.isVisible
-                          && $0.tabbingIdentifier == documentWindow.tabbingIdentifier
-                  }) else { return }
 
         let systemPreference: TabOpeningPolicy.SystemPreference
         switch NSWindow.userTabbingPreference {
@@ -416,18 +359,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
             opensDocumentsInTabs: TabOpeningPolicy.isEnabled,
             systemPreference: systemPreference,
             hostIsFullScreen: host.styleMask.contains(.fullScreen)
-        ) else { return }
-        host.addTabbedWindow(documentWindow, ordered: .above)
-        applyChromeTheme()
+        ) else { tabs.add(self); return }
+        owner.tabs.add(self)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard canChangeEditorMode || hasPendingEditorChanges else { return true }
-        requestEndEditing { [weak self] success in
-            guard success else { return }
-            // close() skips windowShouldClose, so no re-entry loop.
-            self?.documentWindow.close()
-        }
+        tabs.closeCurrent()
         return false
     }
 
@@ -436,6 +373,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     }
 
     func windowWillClose(_ notification: Notification) {
+        tabs.remove(self)
         mainSplit?.editorViewController.persistScrollPosition()
         removePendingPlaceholder()
         pendingNewDocument = nil
@@ -498,11 +436,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         LaunchSignposts.interval("commitFirstFrame") {
             CATransaction.flush()
         }
-        // Tab placement is settled once the window is shown; a window opened
-        // via "Open in New Window" goes back to normal tabbing afterwards
-        // (it can host or join tabs on explicit request, but plain opens no
-        // longer recapture it).
-        documentWindow.tabbingMode = .automatic
         NSApp.activate()
         if let fileURL { startWatching(fileURL) }
         DispatchQueue.main.async { [weak self] in
@@ -528,7 +461,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
 
     static func openController(for url: URL) -> DocumentWindowController? {
         let identity = FileSearchResults.resolvedIdentity(url)
-        return NSApp.windows.compactMap { $0.windowController as? DocumentWindowController }
+        return NSDocumentController.shared.documents.flatMap(\.windowControllers)
+            .compactMap { $0 as? DocumentWindowController }
             .first { $0.currentFileURL.map(FileSearchResults.resolvedIdentity) == identity }
     }
 
@@ -536,6 +470,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
                  heading: Int? = nil) {
         navigationRequestID = nil
         cancelFileLoadIndicator()
+        let destination = url
         let fragment = url.fragment?.removingPercentEncoding
         let url = Self.fileURLWithoutFragment(url)
         if url.isExistingDirectory {
@@ -544,7 +479,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         }
         func activateExisting() -> Bool {
             guard let target = Self.openController(for: url) else { return false }
-            target.documentWindow.makeKeyAndOrderFront(nil)
+            target.focusTab()
             if target === self, intent != .normal, let editor = mainSplit?.editorViewController,
                editor.hasLoadedDocument, !editor.isComposing,
                let entry = commitNavigation(to: url, intent: intent) {
@@ -555,7 +490,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
             if let fragment { target.mainSplit?.scrollToAnchorWhenReady(fragment) }
             return true
         }
-        guard !activateExisting(), mainSplit?.editorViewController.isComposing != true else { return }
+        func redirectPinnedNavigation() -> Bool {
+            guard tabID.requiresNewTab(current: currentFileURL, target: url)
+                    || PinnedTabsStore.shared.contains(url) else { return false }
+            openDocumentWindow(for: destination, placement: .newTab, heading: heading)
+            return true
+        }
+        guard !activateExisting(), !redirectPinnedNavigation(), mainSplit?.editorViewController.isComposing != true else { return }
         let requestID = scheduleFileLoadIndicator(for: url)
         navigationRequestID = requestID
         let generation = reloadSession.generation
@@ -564,14 +505,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
             guard let self, navigationRequestID == requestID else { return }
             cancelFileLoadIndicator()
             guard reloadSession.generation == generation, documentWindow.attachedSheet == nil,
-                  !activateExisting(), mainSplit?.editorViewController.isComposing != true else { return }
+                  !activateExisting(), !redirectPinnedNavigation(), mainSplit?.editorViewController.isComposing != true else { return }
             switch result {
             case .failure(let error):
                 _ = await NSAlert(error: error).beginSheetModal(for: documentWindow)
             case .success(let markdown):
                 requestEndEditing(forNavigation: true) { [weak self] success in
                     guard let self, success, self.navigationRequestID == requestID,
-                          self.reloadSession.generation == generation, !activateExisting(),
+                          self.reloadSession.generation == generation, !activateExisting(), !redirectPinnedNavigation(),
                           self.mainSplit?.editorViewController.isComposing != true else { return }
                     self.navigationRequestID = nil
                     self.presentResolvedFile(url, intent: intent, fragment: fragment,
@@ -599,7 +540,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         markdownDocument?.replaceFileURL(url)
         documentWindow.title = MarkdownDocument.displayName(for: url)
         split?.clearContent()
-        documentWindow.makeKeyAndOrderFront(nil)
+        focusTab()
         NSApp.activate()
         NSDocumentController.shared.noteNewRecentDocumentURL(url)
         refreshOpenWithItem()
@@ -673,6 +614,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     }
 
     func startWatching(_ url: URL) {
+        tabs.refresh()
         let url = url.standardizedFileURL
         let generation = reloadSession.generation
         fileWatcher?.cancel()
@@ -699,6 +641,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         mainSplit?.editorViewController.persistScrollPosition()
         ViewStateStore.shared.migrateDocument(from: originalURL ?? currentFileURL, to: newURL)
         reloadSession.move(to: newURL)
+        PinnedTabsStore.shared.migrate(from: originalURL ?? currentFileURL, to: newURL)
         markdownDocument?.replaceFileURL(newURL)
         documentWindow.title = MarkdownDocument.displayName(for: newURL)
         updateWindowSubtitle()

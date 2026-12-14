@@ -25,6 +25,12 @@ extension DocumentWindowController {
     func openDocumentWindow(for fileURL: URL, placement: DocumentOpenPlacements.Strategy? = nil, heading: Int? = nil) {
         let fragment = fileURL.fragment?.removingPercentEncoding
         let url = Self.fileURLWithoutFragment(fileURL)
+        if let target = Self.openController(for: url) {
+            target.focusTab()
+            if let heading { target.mainSplit?.scrollToHeadingWhenReady(heading) }
+            if let fragment { target.mainSplit?.scrollToAnchorWhenReady(fragment) }
+            return
+        }
         let documents = NSDocumentController.shared
         let placements = (documents as? MarkdownDocumentController)?.openPlacements
         let request = placement.flatMap { placements?.enqueue(url: url, strategy: $0, host: documentWindow) }
@@ -36,7 +42,7 @@ extension DocumentWindowController {
                 document.makeWindowControllers()
                 document.showWindows()
             } else if alreadyOpen {
-                document?.windowControllers.first?.window?.makeKeyAndOrderFront(nil)
+                (document?.windowControllers.first as? DocumentWindowController)?.focusTab()
             }
             if let heading, let controller = document?.windowControllers.first as? DocumentWindowController {
                 controller.mainSplit?.scrollToHeadingWhenReady(heading)
@@ -70,7 +76,7 @@ extension DocumentWindowController {
             .first { $0.pendingDocumentID == id }
         guard let target else { return }
         let browsingTree = documentWindow.firstResponder is NavigatorOutlineView
-        target.documentWindow.makeKeyAndOrderFront(nil)
+        target.focusTab()
         if browsingTree { target.mainSplit?.focusPendingFileRow(id) }
         NSApp.activate()
     }
@@ -79,9 +85,10 @@ extension DocumentWindowController {
         let folderURL = folderURL.standardizedFileURL
         if currentFileURL == nil && markdownDocument?.folderURL != nil {
             documentWindow.title = folderURL.lastPathComponent
+            tabs.refresh()
             updateWindowSubtitle()
         }
-        (documentWindow.contentViewController as? MainSplitViewController)?
+        mainSplit?
             .openFolder(folderURL, selectedFileURL: currentFileURL)
         documentWindow.makeKeyAndOrderFront(nil)
         NSApp.activate()

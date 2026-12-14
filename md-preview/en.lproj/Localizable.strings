@@ -559,3 +559,15 @@
 "Source Characters" = "Source Characters";
 "Locate in Source" = "Locate in Source";
 "Source Lines" = "Source Lines";
+"Pin Tab" = "Pin Tab";
+"Unpin Tab" = "Unpin Tab";
+"Close Tab" = "Close Tab";
+"Close Other Tabs" = "Close Other Tabs";
+"Close Tabs to the Right" = "Close Tabs to the Right";
+"Move Tab to New Window" = "Move Tab to New Window";
+"Pin to Tab Bar" = "Pin to Tab Bar";
+"New Tab" = "New Tab";
+"Show Tab Bar" = "Show Tab Bar";
+"Hide Tab Bar" = "Hide Tab Bar";
+"Show Next Tab" = "Show Next Tab";
+"Show Previous Tab" = "Show Previous Tab";

@@ -44,7 +44,7 @@ final class ShortcutTests: XCTestCase {
         let results = ShortcutSearch.results(for: "", filter: .all, store: store)
         let grouped = Dictionary(grouping: results.filter { $0.category == .customizable }, by: \.group).mapValues { $0.map(\.id) }
         XCTAssertEqual(grouped, [
-            .file: ["settings", "searchDocument"] + (1...9).map { "tab.\($0)" },
+            .file: ["pinTab", "settings", "searchDocument"] + (1...9).map { "tab.\($0)" },
             .view: ["actualSize", "zoomIn", "zoomOut", "alwaysOnTop", "sidebar", "outline", "navigator", "inspector",
                     "mode.wysiwyg", "mode.readonly", "mode.source", "toggleSource",
                     "appearance.automatic", "appearance.light", "appearance.dark", "width.normal", "width.fullWidth"],

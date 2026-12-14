@@ -13,7 +13,7 @@ extension DocumentWindowController {
     /// The folder the sidebar has mounted. The search palette looks at exactly
     /// this, so what it offers always agrees with what the navigator shows.
     var projectRootURL: URL? {
-        (documentWindow.contentViewController as? MainSplitViewController)?.projectRootURL
+        mainSplit?.projectRootURL
     }
 
     /// File → Add to Favorites: adds the file sidebar's folder to the
@@ -24,7 +24,7 @@ extension DocumentWindowController {
     }
 
     @objc func searchForDocument(_ sender: Any?) {
-        guard let split = documentWindow.contentViewController as? MainSplitViewController else { return }
+        guard let split = mainSplit else { return }
         // Keep modal document operations in control of keyboard focus.
         guard documentWindow.attachedSheet == nil else {
             NSSound.beep()

@@ -75,7 +75,7 @@ extension DocumentWindowController {
         if menuItem.action == #selector(toggleInspector(_:)) {
             // The title says what the click does, so the item carries no
             // check mark — the split's state is not a preference.
-            let isVisible = (documentWindow.contentViewController as? MainSplitViewController)?
+            let isVisible = mainSplit?
                 .isInspectorVisible ?? false
             menuItem.title = ViewMenuToggle.inspector.title(isVisible: isVisible)
             menuItem.state = .off

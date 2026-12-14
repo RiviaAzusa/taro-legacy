@@ -36,12 +36,13 @@ extension DocumentWindowController {
     /// left without a tab keeps its folder and shows the empty page; with
     /// other tabs, the tab closes and the window moves on to its neighbor.
     static func documentsLeftForTrash(at url: URL) {
+        PinnedTabsStore.shared.remove(url)
         let controllers = windows(showingDocumentAt: url)
         // Every session ends before any window closes, so each window is
         // counted as a tab while the others decide.
         for controller in controllers { controller.endDocumentSession() }
         for controller in controllers {
-            let isOnlyTab = (controller.documentWindow.tabGroup?.windows.count ?? 1) <= 1
+            let isOnlyTab = controller.tabs.count <= 1
             let disposition = DocumentTrashResolution.disposition(
                 isOnlyTab: isOnlyTab, hasFolder: controller.mainSplit?.projectRootURL != nil)
             switch disposition {
@@ -84,6 +85,7 @@ extension DocumentWindowController {
             document.replaceContents(markdown: "")
             document.replaceFileURL(nil)
         }
+        defer { tabs.refresh() }
         split.clearContent()
         // Run after clearContent() so find-bar teardown runs synchronously
         // once hasLoadedDocument is false, rather than racing docVersion.

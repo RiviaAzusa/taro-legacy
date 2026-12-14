@@ -24,7 +24,6 @@ final class FullscreenToolbarTheme {
         guard #available(macOS 26.0, *),
               color != nil,
               window.styleMask.contains(.fullScreen),
-              window.tabGroup?.selectedWindow == nil || window.tabGroup?.selectedWindow === window,
               let toolbar = window.toolbar,
               Self.supports(toolbar, Self.containingWindow, result: "@", arguments: []),
               let host = Self.object(toolbar, Self.containingWindow) as? NSWindow,

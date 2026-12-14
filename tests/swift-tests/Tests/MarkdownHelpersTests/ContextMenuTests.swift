@@ -11,7 +11,7 @@ final class ContextMenuResolutionTests: XCTestCase {
         let resolved = ContextMenuResolution.resolve(context: context, blueprint: .sidebarFile)
 
         XCTAssertEqual(resolved.itemIDsBySection, [
-            [.openInNewTab, .openInNewWindow, .openWithExternalEditor, .openAs],
+            [.openInNewTab, .openInNewWindow, .openWithExternalEditor, .openAs, .togglePinnedTab],
             [.newFile, .newFolder, .rename],
             [.showInFinder, .copyFileContents, .copyPath],
             [.moveToTrash],
@@ -120,7 +120,7 @@ final class ContextMenuResolutionTests: XCTestCase {
         XCTAssertEqual(resolved.itemIDsBySection, [
             [.moveToTrash],
             [.copyPath, .showInFinder],
-            [.openInNewTab, .openAs],
+            [.openInNewTab, .openAs, .togglePinnedTab],
         ])
     }
 

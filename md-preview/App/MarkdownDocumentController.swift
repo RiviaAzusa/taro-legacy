@@ -44,6 +44,11 @@ final class MarkdownDocumentController: NSDocumentController {
             return
         }
         appDelegate?.documentOpenDidStart()
+        if let owner = DocumentWindowController.openController(for: url), let document = owner.markdownDocument {
+            if displayDocument { owner.focusTab() }
+            completionHandler(document, true, nil)
+            return
+        }
 
         super.openDocument(
             withContentsOf: url,
