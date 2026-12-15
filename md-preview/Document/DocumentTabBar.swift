@@ -62,12 +62,27 @@ final class DocumentTabBar: NSView {
     required init?(coder: NSCoder) { fatalError() }
     @objc private func addTab() { create?() }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        resetDrag()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        if let newWindow {
+            center.addObserver(self, selector: #selector(windowDidResignKey(_:)),
+                               name: NSWindow.didResignKeyNotification, object: newWindow)
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    @objc private func windowDidResignKey(_ notification: Notification) {
+        resetDrag()
+    }
+
     func show(_ items: [Item], selected: DocumentTab, alwaysVisible: Bool) {
+        resetDrag()
         isHidden = !alwaysVisible && items.count <= 1 && !items.contains { $0.id.isPinned }
         guard items != self.items || selected != self.selected else { return }
         let orderChanged = items.map(\.id) != self.items.map(\.id)
         revealSelection = selected != self.selected || orderChanged
-        if orderChanged { resetDrag() }
         self.items = items
         self.selected = selected
         var old = Dictionary(uniqueKeysWithValues: buttons.map { ($0.item.id, $0) })
@@ -119,7 +134,9 @@ final class DocumentTabBar: NSView {
 
     func track(_ button: TabButton, x: CGFloat, start: CGFloat) {
         guard buttons.contains(button) else { return }
-        if drag == nil {
+        if drag?.button !== button {
+            resetDrag()
+            layoutSubtreeIfNeeded()
             let frame = button.convert(button.bounds, to: self)
             let boundary = pins.frame.width == 0 ? 36 : pins.frame.maxX + 3
             drag = Drag(button: button, boundary: boundary, anchor: (start - frame.minX) / max(1, frame.width),
@@ -146,11 +163,14 @@ final class DocumentTabBar: NSView {
         scroll.reflectScrolledClipView(clip)
     }
 
-    private func resetDrag() {
+    fileprivate func resetDrag() {
         guard let button = drag?.button else { return }
         drag = nil
+        button.resetGesture()
         button.previewPinned = nil
-        lift(button, into: host(for: button.item.id))
+        let host = host(for: button.item.id)
+        lift(button, into: host)
+        if button.selected, let highlight { lift(highlight, into: host, below: button) }
         button.needsDisplay = true
         needsLayout = true
     }
@@ -309,7 +329,13 @@ final class TabButton: NSView {
         return true
     }
 
+    fileprivate func resetGesture() {
+        start = nil
+        dragging = false
+    }
+
     override func mouseDown(with event: NSEvent) {
+        bar?.resetDrag()
         start = event.locationInWindow
         dragging = false
     }
@@ -322,7 +348,8 @@ final class TabButton: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { start = nil; dragging = false }
+        guard start != nil else { return }
+        defer { resetGesture() }
         let point = convert(event.locationInWindow, from: nil)
         if dragging {
             bar?.finishDrag()

@@ -4,6 +4,57 @@ import XCTest
 
 @MainActor
 final class DocumentTabLayoutTests: XCTestCase {
+    func testInterruptedDragDoesNotCommitThePreviousTab() throws {
+        _ = NSApplication.shared
+        let bar = DocumentTabBar()
+        let window = NSWindow(contentRect: bar.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = bar
+        let items = ["A.md", "B.md"].map {
+            DocumentTabBar.Item(id: .regular(UUID()), title: $0, edited: false, canPin: true)
+        }
+        bar.show(items, selected: items[0].id, alwaysVisible: true)
+        bar.layoutSubtreeIfNeeded()
+        let a = bar.buttons[0], b = bar.buttons[1]
+        let host = try XCTUnwrap(a.superview)
+        let original = a.frame
+        var commits: [DocumentTab] = []
+        bar.commitDrag = { id, target in
+            commits.append(id)
+            XCTAssertEqual(target, .regular(index: 0))
+        }
+        func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 18), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        a.mouseDown(with: try event(.leftMouseDown, 140))
+        a.mouseDragged(with: try event(.leftMouseDragged, 20))
+        XCTAssertTrue(a.superview === bar)
+        b.mouseDown(with: try event(.leftMouseDown, 420))
+        XCTAssertTrue(a.superview === host)
+        XCTAssertNil(a.previewPinned)
+        b.mouseDragged(with: try event(.leftMouseDragged, 120))
+        a.mouseUp(with: try event(.leftMouseUp, 120))
+        XCTAssertTrue(commits.isEmpty)
+        b.mouseUp(with: try event(.leftMouseUp, 120))
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(commits, [items[1].id])
+        XCTAssertEqual(a.frame, original)
+
+        bar.track(a, x: 20, start: 140)
+        bar.track(b, x: 120, start: 420)
+        XCTAssertTrue(a.superview === host)
+        XCTAssertTrue(b.superview === bar)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        XCTAssertTrue(b.superview === host)
+        bar.track(a, x: 20, start: 140)
+        bar.show(items, selected: items[0].id, alwaysVisible: true)
+        XCTAssertTrue(a.superview === host)
+        bar.track(a, x: 20, start: 140)
+        window.contentView = nil
+        XCTAssertTrue(a.superview === host)
+        XCTAssertEqual(commits, [items[1].id])
+    }
+
     func testDragSlotsAndPinLifecycle() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
