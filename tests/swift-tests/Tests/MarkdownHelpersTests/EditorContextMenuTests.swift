@@ -12,6 +12,20 @@ final class EditorContextMenuTests: XCTestCase {
         )).itemIDsBySection
     }
 
+    @MainActor
+    func testHeadingMenu() throws {
+        let context = ContextMenuContext(surface: .editorCanvas, editorMode: .richText, hasSelection: true)
+        let format = try XCTUnwrap(ContextMenuBlueprint.editor(context).sections.flatMap(\.items)
+            .first { $0.id == .format }?.submenu)
+        XCTAssertEqual(format.sections[1].items.map(\.id),
+                       [.body, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .blockQuote])
+
+        let items = ContextMenuBlueprint.headingItems(current: 5)
+        let menu = AppKitContextMenuBuilder.menu(.init(sections: [items]), in: context) { _ in }
+        XCTAssertEqual(menu.items.map(\.state), [.off, .off, .off, .off, .off, .on, .off])
+        XCTAssertEqual(items.compactMap { $0.id.editorCommand }, ["h0", "h1", "h2", "h3", "h4", "h5", "h6"])
+    }
+
     func testTextAndCanvas() {
         XCTAssertEqual(menu(.richText), [[.paste, .pasteAsPlainText], [.insert], [.editMode]])
         XCTAssertEqual(menu(.richText, selection: true),

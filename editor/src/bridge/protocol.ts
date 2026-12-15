@@ -21,18 +21,11 @@ export interface FrontmatterState extends FrontmatterDetails {
   data: Readonly<Record<string, unknown>> | null
 }
 
-export interface FormattingState {
-  bold: boolean
-  italic: boolean
-  strike: boolean
-  inlineCode: boolean
-  heading: number | null
-  bulletList: boolean
-  orderedList: boolean
-  taskList: boolean
-  blockquote: boolean
-  codeBlock: boolean
-  link: boolean
+export interface ViewportRect {
+  x: number
+  y: number
+  width: number
+  height: number
 }
 
 export interface EditorStateSnapshot {
@@ -40,7 +33,6 @@ export interface EditorStateSnapshot {
   dirty: boolean
   docVersion: number
   isComposing: boolean
-  formattingState: FormattingState
   selectionText: string
 }
 
@@ -97,7 +89,6 @@ export type EditorCommand =
   | 'bulletList'
   | 'orderedList'
   | 'taskList'
-  | 'clearList'
   | 'blockquote'
   | 'codeBlock'
   | 'horizontalRule'
@@ -139,10 +130,11 @@ export interface NodeTarget {
   docVersion: number
   contentRevision: number
   pos: number
-  kind: 'codeBlock' | 'image' | 'mermaid'
+  kind: 'codeBlock' | 'image' | 'mermaid' | 'heading'
 }
 
 export type NodeTargetAction =
+  | { kind: 'heading'; level: number }
   | { kind: 'codeBlock'; language: string }
   | { kind: 'image'; width: number | null }
   | { kind: 'mermaid'; source: string }
@@ -207,7 +199,7 @@ export interface TaroEditorBridge {
   applyAtNodeTarget(target: NodeTarget, action: NodeTargetAction): boolean
   execCommand(command: EditorCommand, payload?: CommandPayload): boolean
   pastePlainText(text: string, docVersion: number): boolean
-  captureLinkSelection(bookmark?: SelectionBookmark): { bookmark: SelectionBookmark; text: string; href?: string } | null
+  captureLinkSelection(bookmark?: SelectionBookmark): { bookmark: SelectionBookmark; text: string; href?: string; rect?: ViewportRect } | null
   captureSelectionBookmark(): SelectionBookmark
   applyAtBookmark(bookmark: SelectionBookmark, action: BookmarkAction): boolean
 }
@@ -231,30 +223,35 @@ export interface NativeEventPayloads {
     docVersion: number
     bookmark?: SelectionBookmark
     selectionText: string
-    formattingState: FormattingState
   }
   outlineChanged: Outline
   activeHeadingChanged: { docVersion: number; index: number }
   modeChanged: { docVersion: number; mode: EditorMode; details?: DocumentDetails }
   linkClicked: { docVersion: number; href: string; resolvedHref: string; openInNewTab?: boolean }
+  headingClicked: {
+    docVersion: number
+    target: NodeTarget
+    level: number
+    rect: ViewportRect
+  }
   codeLanguageClicked: {
     docVersion: number
     target: NodeTarget
     language: string
-    rect: { x: number; y: number; width: number; height: number }
+    rect: ViewportRect
   }
   imageSizeClicked: {
     docVersion: number
     target: NodeTarget
     width: number | null
     naturalWidth: number
-    rect: { x: number; y: number; width: number; height: number }
+    rect: ViewportRect
   }
   mermaidEditClicked: {
     docVersion: number
     target: NodeTarget
     source: string
-    rect?: { x: number; y: number; width: number; height: number }
+    rect?: ViewportRect
   }
   codeWrapChanged: { docVersion: number; overrides: Record<string, boolean> }
   copyCode: { docVersion: number; text: string }

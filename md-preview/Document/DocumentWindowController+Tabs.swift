@@ -31,7 +31,7 @@ extension DocumentWindowController {
         if let previous = selected {
             previous.lastTabResponder = documentWindow.firstResponder as? NSView
             previous.toolbarQuery = searchField?.stringValue ?? previous.toolbarQuery
-            previous.formattingPopover?.close()
+            previous.linkPopover?.close()
             documentWindow.makeFirstResponder(nil)
         }
         selected = session

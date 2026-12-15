@@ -117,14 +117,9 @@ final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
             updateWindowSubtitle()
         }
     }
-    weak var editBar: NSView?
-    var formattingPopover: NSPopover?
+    var linkPopover: NSPopover?
     var findBar: FindBar?
-    /// Container for the find bar. Pinned as an overlay over the top of the
-    /// web view below the formatting slot, so showing it never pushes the tab
-    /// bar or reflows the document. Mounted on first search and toggled via
-    /// isHidden.
-    weak var findBarOverlay: NSView?
+    weak var findBarOverlay: FindBarOverlay?
     var searchMode: SearchMode = .contains
     var pendingFindWork: DispatchWorkItem?
     /// The query of the last find, run or pending. The search field sends
@@ -432,159 +427,62 @@ final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
         defaults.set(true, forKey: DefaultHandlerPrompt.eligibleKey)
     }
 
-    /// The chrome-overlay container (formatting bar, find bar) floats over
-    /// the web views, whose cursor tracking (I-beam over text, hand over
-    /// links) otherwise fights the bar's buttons. The bar region always
-    /// shows the plain arrow.
-    ///
-    /// Sequoia rows use the native titlebar material with unthemed controls.
-    /// On macOS 26+, a formatting container can instead remain transparent
-    /// around its native Liquid Glass groups.
-    final class EditAccessoryContainerView: NSView {
-        private let usesFloatingGlass: Bool
-        private let usesOverlayBackdrop: Bool
-        var widthChanged: ((CGFloat) -> Void)?
+    final class FindBarOverlay: NSView {
+        private var backdrop: NSVisualEffectView?
+        private var themeFill: NSView?
 
-        weak var cursorContentView: NSView?
-
-        private var cursorRegion: NSRect {
-            guard usesFloatingGlass else { return bounds }
-            guard let cursorContentView else { return .zero }
-            return convert(cursorContentView.bounds, from: cursorContentView).intersection(bounds)
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            let hit = super.hitTest(point)
-            guard usesFloatingGlass, let superview else { return hit }
-            return cursorRegion.contains(convert(point, from: superview)) ? hit : nil
-        }
-        private var fullscreenBackdrop: NSVisualEffectView?
-        private var fullscreenThemeFill: NSView?
-
-        convenience init(floatingGlass: Bool = false, overlayBackdrop: Bool = false) {
-            self.init(frame: .zero, floatingGlass: floatingGlass, overlayBackdrop: overlayBackdrop)
-        }
-
-        private init(frame frameRect: NSRect, floatingGlass: Bool, overlayBackdrop: Bool) {
-            usesFloatingGlass = floatingGlass
-            usesOverlayBackdrop = overlayBackdrop
-            super.init(frame: frameRect)
-            installBackdropIfNeeded()
-        }
-
-        /// Full screen on macOS 26 and later draws the toolbar on an opaque
-        /// native strip instead of frosting the page, so the rows below it
-        /// use the same solid theme color as the toolbar workaround. Without a
-        /// custom background, retain the native titlebar material.
-        ///
-        /// Overlay containers (the find bar over the web view) also use this
-        /// backdrop in windowed mode so scrolling content does not bleed through.
-        func updateFullscreenBackground() {
-            guard !usesFloatingGlass else { return }
-            if usesOverlayBackdrop {
-                applyThemeOrMaterialBackdrop(material: .headerView)
-                return
-            }
-            guard #available(macOS 26.0, *) else { return }
-            if window?.styleMask.contains(.fullScreen) == true {
-                applyThemeOrMaterialBackdrop(material: .titlebar)
-            } else {
-                fullscreenBackdrop?.isHidden = true
-                fullscreenThemeFill?.isHidden = true
-            }
-        }
-
-        private func applyThemeOrMaterialBackdrop(material: NSVisualEffectView.Material) {
+        func updateBackground() {
             let scheme: ThemeColorScheme = effectiveAppearance
                 .bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
             if let color = ThemeColorsSetting.current.color(.windowBackground, scheme) {
-                if fullscreenThemeFill == nil {
+                if themeFill == nil {
                     let fill = NSView(frame: bounds)
                     fill.wantsLayer = true
                     fill.autoresizingMask = [.width, .height]
                     addSubview(fill, positioned: .below, relativeTo: subviews.first)
-                    fullscreenThemeFill = fill
+                    themeFill = fill
                 }
-                fullscreenThemeFill?.layer?.backgroundColor = color.cgColor
-                fullscreenThemeFill?.isHidden = false
-                fullscreenBackdrop?.isHidden = true
+                themeFill?.layer?.backgroundColor = color.cgColor
+                themeFill?.isHidden = false
+                backdrop?.isHidden = true
                 return
             }
-            fullscreenThemeFill?.isHidden = true
-            if fullscreenBackdrop == nil {
+            themeFill?.isHidden = true
+            if backdrop == nil {
                 let backdrop = NSVisualEffectView(frame: bounds)
-                backdrop.material = material
+                backdrop.material = .headerView
                 backdrop.blendingMode = .withinWindow
                 backdrop.state = .followsWindowActiveState
                 backdrop.autoresizingMask = [.width, .height]
                 addSubview(backdrop, positioned: .below, relativeTo: subviews.first)
-                fullscreenBackdrop = backdrop
-            } else {
-                fullscreenBackdrop?.material = material
+                self.backdrop = backdrop
             }
-            fullscreenBackdrop?.isHidden = false
+            backdrop?.isHidden = false
         }
 
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
-            updateFullscreenBackground()
-        }
-
-        override init(frame frameRect: NSRect) {
-            usesFloatingGlass = false
-            usesOverlayBackdrop = false
-            super.init(frame: frameRect)
-            installBackdropIfNeeded()
-        }
-
-        required init?(coder: NSCoder) {
-            usesFloatingGlass = false
-            usesOverlayBackdrop = false
-            super.init(coder: coder)
-            installBackdropIfNeeded()
-        }
-
-        private func installBackdropIfNeeded() {
-            if usesOverlayBackdrop {
-                updateFullscreenBackground()
-                return
-            }
-            if #unavailable(macOS 26.0), fullscreenBackdrop == nil {
-                let backdrop = NSVisualEffectView(frame: bounds)
-                backdrop.material = .titlebar
-                backdrop.blendingMode = .withinWindow
-                backdrop.state = .followsWindowActiveState
-                backdrop.autoresizingMask = [.width, .height]
-                addSubview(backdrop)
-                fullscreenBackdrop = backdrop
-            }
+            updateBackground()
         }
 
         override func resetCursorRects() {
             super.resetCursorRects()
-            // Only the controls and their inter-group gaps own the cursor.
-            // The remaining transparent row belongs to the document.
-            addCursorRect(cursorRegion, cursor: .arrow)
+            addCursorRect(bounds, cursor: .arrow)
         }
 
-        // First install: the cursor rect is computed while the accessory
-        // has no frame yet and nothing re-invalidates it, so the web view's
-        // cursor wins between the buttons until the bar is reinstalled.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            updateFullscreenBackground()
+            updateBackground()
             window?.invalidateCursorRects(for: self)
         }
 
         override func setFrameSize(_ newSize: NSSize) {
-            let changed = frame.width != newSize.width
             super.setFrameSize(newSize)
-            if changed { widthChanged?(newSize.width) }
             window?.invalidateCursorRects(for: self)
         }
 
         override func cursorUpdate(with event: NSEvent) {
-            if cursorRegion.contains(convert(event.locationInWindow, from: nil)) {
+            if bounds.contains(convert(event.locationInWindow, from: nil)) {
                 NSCursor.arrow.set()
             }
         }
@@ -605,7 +503,7 @@ final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
                 removeTrackingArea(area)
             }
             addTrackingArea(NSTrackingArea(
-                rect: cursorRegion,
+                rect: bounds,
                 options: [.cursorUpdate, .mouseEnteredAndExited, .mouseMoved,
                           .activeInKeyWindow, .enabledDuringMouseDrag],
                 owner: self

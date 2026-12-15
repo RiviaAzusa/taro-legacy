@@ -93,19 +93,28 @@ final class EditorBridgeTests: XCTestCase {
         XCTAssertNil(EditorBridgeEvent.decode(["type": "modeChanged", "payload": ["mode": "preview"]], as: EditorBridgeEvent.self))
     }
 
-    func testListPopoverRowsMatchFormattingStateAndBridgeCommands() throws {
-        let commands = ["clearList", "bulletList", "orderedList", "taskList"]
-        XCTAssertEqual(EditorListStyle.allCases.map(\.rawValue), commands)
-        for command in commands {
-            let input: [String: Any] = [
-                "bold": false, "italic": false, "strike": false, "inlineCode": false,
-                "bulletList": command == "bulletList", "orderedList": command == "orderedList",
-                "taskList": command == "taskList", "blockquote": false, "codeBlock": false, "link": false,
-            ]
-            let event = try decode(["type": "selectionChanged", "payload": ["docVersion": 22, "formattingState": input]])
-            let state = try XCTUnwrap(event.payload.formattingState)
-            XCTAssertEqual(state.listStyle.rawValue, command)
+    func testHeadingTargetRequiresLiveRichTextDocument() throws {
+        let event = try decode(["type": "headingClicked", "payload": [
+            "docVersion": 8, "level": 4, "target": ["kind": "heading", "pos": 0, "docVersion": 8, "contentRevision": 3],
+            "rect": ["x": 10, "y": 20, "width": 30, "height": 20]
+        ]])
+        XCTAssertEqual(event.payload.level, 4)
+        let target = try XCTUnwrap(event.nodeTarget(for: .heading))
+        XCTAssertTrue(target.canEditHeading(mode: .wysiwyg, version: 8, revision: 3, composing: false))
+        XCTAssertFalse(target.canEditHeading(mode: .readonly, version: 8, revision: 3, composing: false))
+        XCTAssertFalse(target.canEditHeading(mode: .wysiwyg, version: 9, revision: 3, composing: false))
+        XCTAssertFalse(target.canEditHeading(mode: .wysiwyg, version: 8, revision: 4, composing: false))
+        XCTAssertFalse(target.canEditHeading(mode: .wysiwyg, version: 8, revision: 3, composing: true))
+    }
+
+    func testLinkAnchorClipsSelectionAndCentersOffscreenFallback() {
+        let bounds = NSRect(x: 0, y: 0, width: 600, height: 400)
+        func anchor(_ y: Double, width: Double = 0) -> NSRect {
+            EditorViewportRect.linkAnchor(.init(x: 20, y: y, width: width, height: 18), in: bounds, isFlipped: false)
         }
+        XCTAssertEqual(anchor(30), NSRect(x: 20, y: 352, width: 1, height: 18))
+        XCTAssertEqual(anchor(-5, width: 40), NSRect(x: 20, y: 387, width: 40, height: 13))
+        XCTAssertEqual(anchor(500), NSRect(x: 300, y: 200, width: 1, height: 1))
     }
 
     func testActiveHeadingEventCarriesIndexAndDocumentVersion() throws {

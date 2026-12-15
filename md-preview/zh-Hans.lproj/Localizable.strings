@@ -43,7 +43,6 @@
 "Project Navigator" = "项目导航器";
 "Show Inspector" = "显示检查器";
 "Hide Inspector" = "隐藏检查器";
-"Show Markdown Source" = "显示 Markdown 源码";
 
 /* Editor modes */
 "Editing Mode" = "编辑模式";
@@ -67,7 +66,7 @@
 "Previous Heading" = "上一个标题";
 "Next Heading" = "下一个标题";
 
-/* Format menu and formatting bar */
+/* Format menu */
 "Format" = "格式";
 "Body" = "正文";
 "Heading 1" = "标题 1";
@@ -76,9 +75,6 @@
 "Heading 4" = "标题 4";
 "Heading 5" = "标题 5";
 "Heading 6" = "标题 6";
-"Normal Text" = "正文";
-"Heading" = "标题";
-"Heading %d" = "标题 %d";
 "Bold" = "粗体";
 "Italic" = "斜体";
 "Strikethrough" = "删除线";
@@ -326,10 +322,6 @@
 "Recent Files" = "最近使用的文件";
 "File Results" = "文件搜索结果";
 "Text size, appearance, and themes" = "文本大小、外观和主题";
-"Text Style" = "文本样式";
-"Lists" = "列表";
-"More Formatting" = "更多格式";
-"None" = "无";
 "Text alignment" = "文本对齐";
 "Show Line Numbers in Source Mode" = "源码模式显示行号";
 "Wrap Code Blocks by Default" = "默认自动换行代码块";

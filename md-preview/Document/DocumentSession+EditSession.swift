@@ -37,8 +37,7 @@ extension DocumentSession {
             self?.updateDocumentFind(queryID: queryID, result: result)
         }
         editor.onModeChange = { [weak self] in self?.updateEditorModeUI() }
-        editor.onSelectionChange = { [weak self] formatting, selection in
-            self?.updateFormattingSelection(heading: formatting.heading ?? 0, commands: formatting.commands)
+        editor.onSelectionChange = { [weak self] selection in
             self?.panes.updateInspectorSelection(selection)
         }
         split.onLiveMetadataNeedsRefresh = { [weak self] in self?.scheduleInspectorRefresh() }

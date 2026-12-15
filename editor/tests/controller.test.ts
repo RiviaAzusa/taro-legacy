@@ -1,4 +1,3 @@
-import { AllSelection } from '@tiptap/pm/state'
 import { DecorationSet } from '@tiptap/pm/view'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { NativeEvent } from '../src/bridge/protocol.ts'
@@ -383,12 +382,11 @@ describe('外部重载与宿主安全契约', () => {
     })).toBe(false)
   })
 
-  it('格式化命令更新 formattingState，Undo/Redo 可用', () => {
+  it('格式化命令支持 Undo/Redo', () => {
     const { controller } = controllerFixture('hello')
     controller.editor.commands.setTextSelection({ from: 1, to: 6 })
     expect(controller.execCommand('bold')).toBe(true)
     expect(controller.getMarkdown()).toBe('**hello**')
-    expect(controller.getState().formattingState.bold).toBe(true)
     expect(controller.execCommand('undo')).toBe(true)
     expect(controller.getMarkdown()).toBe('hello')
     expect(controller.execCommand('redo')).toBe(true)
@@ -402,7 +400,6 @@ describe('外部重载与宿主安全契约', () => {
     const checkbox = editor.querySelector<HTMLInputElement>('input[type="checkbox"]')!
     checkbox.focus()
 
-    expect(controller.execCommand('clearList')).toBe(false)
     expect(controller.execCommand('horizontalRule')).toBe(false)
     expect(controller.getMarkdown()).toBe(markdown)
     expect(document.activeElement).toBe(checkbox)
@@ -467,59 +464,12 @@ describe('外部重载与宿主安全契约', () => {
     expect(events).toHaveLength(eventCount)
   })
 
-  it('原生列表选项切换三种列表并可恢复成普通正文', () => {
+  it('列表命令切换三种列表', () => {
     const { controller } = controllerFixture('body')
     for (const target of ['bulletList', 'orderedList', 'taskList'] as const) {
       expect(controller.execCommand(target)).toBe(true)
       expect(controller.editor.state.doc.firstChild?.type.name).toBe(target)
-      const { bulletList, orderedList, taskList } = controller.getState().formattingState
-      expect({ bulletList, orderedList, taskList }).toEqual({
-        bulletList: target === 'bulletList',
-        orderedList: target === 'orderedList',
-        taskList: target === 'taskList',
-      })
     }
-    expect(controller.execCommand('clearList')).toBe(true)
-    expect(controller.editor.state.doc.firstChild?.type.name).toBe('paragraph')
-    expect(controller.getMarkdown()).toBe('body')
-    expect(controller.getState().formattingState).toMatchObject({ bulletList: false, orderedList: false, taskList: false })
-    expect(controller.execCommand('clearList')).toBe(false)
-  })
-
-  it.each(['- left\n- **middle**\n- right', '1. left\n2. **middle**\n3. right', '- [x] left\n- [ ] **middle**\n- [x] right'])(
-    '清除当前列表项时保留相邻列表项和行内格式', (markdown) => {
-      const { controller } = controllerFixture(markdown)
-      controller.editor.state.doc.descendants((node, position) => {
-        if (node.isText && node.text === 'middle') controller.editor.commands.setTextSelection(position + 1)
-      })
-      expect(controller.execCommand('clearList')).toBe(true)
-      const doc = controller.editor.state.doc
-      expect(doc.childCount).toBe(3)
-      expect(doc.child(0).textContent).toBe('left')
-      expect(doc.child(1).type.name).toBe('paragraph')
-      expect(doc.child(1).firstChild?.marks[0]?.type.name).toBe('bold')
-      expect(doc.child(2).textContent).toBe('right')
-    },
-  )
-
-  it('全选单个任务列表后可一次清除全部选中的列表项', () => {
-    const { controller } = controllerFixture('- [x] first\n- [ ] second')
-    const { state, view } = controller.editor
-    view.dispatch(state.tr.setSelection(new AllSelection(state.doc)))
-    expect(controller.getState().formattingState.taskList).toBe(true)
-    expect(controller.execCommand('clearList')).toBe(true)
-    expect(controller.getMarkdown()).toBe('first\n\nsecond')
-  })
-
-  it('混合嵌套列表显示当前层的类型，清除后选区落在普通正文', () => {
-    const { controller } = controllerFixture('- outer\n  1. inner\n- tail')
-    controller.editor.state.doc.descendants((node, position) => {
-      if (node.isText && node.text === 'inner') controller.editor.commands.setTextSelection(position + 1)
-    })
-    expect(controller.getState().formattingState).toMatchObject({ bulletList: false, orderedList: true })
-    expect(controller.execCommand('clearList')).toBe(true)
-    expect(controller.getState().formattingState).toMatchObject({ bulletList: false, orderedList: false, taskList: false })
-    expect(controller.editor.state.selection.$from.parent.textContent).toBe('inner')
   })
 
   it('退出源码模式保留只改过的 frontmatter 和原始正文', () => {
@@ -985,4 +935,24 @@ it('local link suggestions share heading anchors without loading the target into
   const headings = controller.linkHeadings('---\na: b\n---\n## Release\n\n## Release')
   expect(headings.map(heading => heading.anchor)).toEqual(['release', 'release-1'])
   expect(controller.getMarkdown()).toBe('draft')
+})
+
+it('标题转换只操作目标顶层标题，保留行内格式并支持撤销', () => {
+  const markdown = '## **Title**\n\n> ### Nested'
+  const { controller, editor } = controllerFixture(markdown)
+  const { docVersion, contentRevision } = controller.captureSelectionBookmark()
+  const target = { kind: 'heading' as const, docVersion, contentRevision, pos: 0 }
+  const body = { kind: 'heading' as const, level: 0 }
+  const nested = controller.editor.state.doc.firstChild!.nodeSize + 1
+  expect(controller.applyAtNodeTarget({ ...target, pos: nested }, body)).toBe(false)
+  expect(controller.applyAtNodeTarget({ ...target, docVersion: 2 }, body)).toBe(false)
+  controller.setMode('readonly')
+  expect(controller.applyAtNodeTarget(target, body)).toBe(false)
+  controller.setMode('wysiwyg')
+  expect(controller.applyAtNodeTarget(target, body)).toBe(true)
+  expect(controller.getMarkdown()).toBe('**Title**\n\n> ### Nested')
+  expect(controller.execCommand('undo')).toBe(true)
+  expect(controller.getMarkdown()).toBe(markdown)
+  editor.dispatchEvent(new CompositionEvent('compositionstart'))
+  expect(controller.applyAtNodeTarget({ ...target, contentRevision: controller.getDocumentDetails().contentRevision }, body)).toBe(false)
 })

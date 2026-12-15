@@ -26,8 +26,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     private var codeLanguagePopover: CodeLanguagePopoverController?
     private var imageSizePopover: ImageSizePopoverController?
     private var mermaidEditorSheet: MermaidEditorSheetController?
-    private let chrome = NSStackView()
-    private let formattingSlot = FormattingBarSlot()
     private weak var findOverlay: NSView?
     private var loadError: NSTextField?
     private var imagePasteInProgress = false
@@ -47,7 +45,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     private var compositionRevision = 0
     private(set) var mode = EditorMode.wysiwyg
     private(set) var sourceEntryMode = EditorMode.wysiwyg
-    private(set) var formatting: EditorFormattingState?
     private(set) var headings: [EditorOutline.Heading] = []
     private(set) var activeHeadingIndex = -1
     private(set) var pageZoom = TextSizeSetting.currentZoom
@@ -62,7 +59,7 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     var onContentChange: ((Bool) -> Void)?
     var onDirtyChange: ((Bool) -> Void)?
     var onCompositionChange: ((Bool) -> Void)?
-    var onSelectionChange: ((EditorFormattingState, String) -> Void)?
+    var onSelectionChange: ((String) -> Void)?
     var onOutlineChange: ((EditorOutline) -> Void)?
     var onActiveHeadingChange: ((Int) -> Void)?
     var onModeChange: (() -> Void)?
@@ -120,7 +117,7 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         container.editorView = webView
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
-        EditorChromeLayout.install(in: container, chrome: chrome, slot: formattingSlot, editor: webView)
+        EditorOverlayLayout.installCanvas(webView, in: container)
     }
 
     override func viewWillAppear() {
@@ -140,14 +137,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
             above: emptyStatePage ?? webView,
             topAnchorView: webView
         )
-    }
-
-    func installFormattingBar(_ bar: NSView) {
-        formattingSlot.host(bar)
-    }
-
-    func removeFormattingBar() {
-        formattingSlot.host(nil)
     }
 
     func load(markdown: String, fileURL: URL?, mode: EditorMode) {
@@ -198,7 +187,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         hasLoadedDocument = false
         isRestoringScroll = true
         isComposing = false
-        formatting = nil
         headings = []
         activeHeadingIndex = -1
         onActiveHeadingChange?(-1)
@@ -282,7 +270,7 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
                 view.addSubview(page, positioned: .above, relativeTo: webView)
             }
             NSLayoutConstraint.activate([
-                page.topAnchor.constraint(equalTo: chrome.bottomAnchor),
+                page.topAnchor.constraint(equalTo: webView.topAnchor),
                 page.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 page.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                 page.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -475,8 +463,7 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
             self.documentContent.details = state.details
             self.onDocumentDetailsChange?()
             self.acceptOutline(outline)
-            self.formatting = state.formattingState
-            self.onSelectionChange?(state.formattingState, state.selectionText)
+            self.onSelectionChange?(state.selectionText)
             self.applyMode(state.mode)
             queuedEvents.forEach(self.receiveEvent)
             completion(.applied)
@@ -487,7 +474,6 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         let docVersion: Int
         let mode: EditorMode
         let dirty: Bool
-        let formattingState: EditorFormattingState
         let selectionText: String
         let details: EditorDocumentDetails?
     }
@@ -582,6 +568,7 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         let bookmark: [String: Any]
         let text: String
         let href: String?
+        let rect: EditorViewportRect?
         let revision: Int
     }
 
@@ -595,8 +582,15 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
             guard let self, self.docVersion == version, self.revision == revision,
                   let result = value as? [String: Any], let bookmark = result["bookmark"] as? [String: Any],
                   let text = result["text"] as? String else { completion(nil); return }
-            completion(LinkSelection(bookmark: bookmark, text: text, href: result["href"] as? String, revision: revision))
+            completion(LinkSelection(bookmark: bookmark, text: text, href: result["href"] as? String,
+                                     rect: EditorBridgeEvent.decode(result["rect"], as: EditorViewportRect.self),
+                                     revision: revision))
         }
+    }
+
+    func showLinkPopover(_ popover: NSPopover, at rect: EditorViewportRect?) {
+        let anchor = EditorViewportRect.linkAnchor(rect, in: webView.bounds, isFlipped: webView.isFlipped)
+        popover.show(relativeTo: anchor, of: webView, preferredEdge: .maxY)
     }
 
     func linkHeadings(in file: URL) async -> [EditorOutline.Heading] {
@@ -940,10 +934,8 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
             self.isComposing = isComposing
             onCompositionChange?(isComposing)
         case .selectionChanged:
-            guard let state = payload.formattingState else { return }
             navigationBookmark = payload.bookmark
-            formatting = state
-            onSelectionChange?(state, payload.selectionText ?? "")
+            onSelectionChange?(payload.selectionText ?? "")
         case .outlineChanged:
             guard let items = payload.items else { return }
             acceptOutline(EditorOutline(docVersion: docVersion, items: items))
@@ -961,6 +953,19 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
             if let href = payload.href {
                 openLink(href, resolvedHref: payload.resolvedHref, openInNewTab: payload.openInNewTab ?? false)
             }
+        case .headingClicked:
+            guard let target = event.nodeTarget(for: .heading), let level = payload.level,
+                  let rect = payload.rect, canEditHeading(target) else { return }
+            let context = ContextMenuContext(surface: .editorCanvas, editorMode: .richText)
+            let items = ContextMenuBlueprint.headingItems(current: level)
+            let menu = AppKitContextMenuBuilder.menu(.init(sections: [items]), in: context) { [weak self] id in
+                guard let self, self.canEditHeading(target),
+                      let level = ContextMenuItemID.headings.firstIndex(of: id) else { return }
+                self.apply(at: target, values: ["level": level])
+            }
+            let anchor = rect.appKitRect(viewHeight: webView.bounds.height, isFlipped: webView.isFlipped)
+            menu.popUp(positioning: nil, at: NSPoint(x: anchor.maxX, y: anchor.midY), in: webView)
+            focusEditor()
         case .codeLanguageClicked:
             guard mode == .wysiwyg, let target = event.nodeTarget(for: .codeBlock), let language = payload.language,
                   let rect = payload.rect else { return }
@@ -984,6 +989,12 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         case .contentError:
             logger.error("TipTap returned to source mode: \(payload.message ?? "Unknown error", privacy: .private)")
         }
+    }
+
+    private func canEditHeading(_ target: EditorNodeTarget) -> Bool {
+        hasLoadedDocument && pendingReloadVersion == nil && webView.window != nil &&
+            target.canEditHeading(mode: mode, version: docVersion, revision: documentContent.details?.contentRevision,
+                                  composing: isComposing)
     }
 
     private func showCodeLanguagePopover(target: EditorNodeTarget, language: String, viewportRect: EditorViewportRect) {

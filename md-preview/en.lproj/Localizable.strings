@@ -43,7 +43,6 @@
 "Project Navigator" = "Project Navigator";
 "Show Inspector" = "Show Inspector";
 "Hide Inspector" = "Hide Inspector";
-"Show Markdown Source" = "Show Markdown Source";
 
 /* Editor modes */
 "Editing Mode" = "Editing Mode";
@@ -67,7 +66,7 @@
 "Previous Heading" = "Previous Heading";
 "Next Heading" = "Next Heading";
 
-/* Format menu and formatting bar */
+/* Format menu */
 "Format" = "Format";
 "Body" = "Body";
 "Heading 1" = "Heading 1";
@@ -76,9 +75,6 @@
 "Heading 4" = "Heading 4";
 "Heading 5" = "Heading 5";
 "Heading 6" = "Heading 6";
-"Normal Text" = "Normal Text";
-"Heading" = "Heading";
-"Heading %d" = "Heading %d";
 "Bold" = "Bold";
 "Italic" = "Italic";
 "Strikethrough" = "Strikethrough";
@@ -326,10 +322,6 @@
 "Recent Files" = "Recent Files";
 "File Results" = "File Results";
 "Text size, appearance, and themes" = "Text size, appearance, and themes";
-"Text Style" = "Text Style";
-"Lists" = "Lists";
-"More Formatting" = "More Formatting";
-"None" = "None";
 "Text alignment" = "Text alignment";
 "Show Line Numbers in Source Mode" = "Show Line Numbers in Source Mode";
 "Wrap Code Blocks by Default" = "Wrap Code Blocks by Default";

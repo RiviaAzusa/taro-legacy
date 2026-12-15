@@ -130,11 +130,6 @@ extension DocumentSession {
         // The editor pads its page below every visible overlay.
     }
 
-    /// A content overlay like the formatting bar, not a titlebar accessory:
-    /// AppKit pins the native tab bar below every accessory, so an
-    /// accessory find bar sat above the tabs and shoved them down on every
-    /// appearance. The overlay never reflows the layout — see
-    /// DocumentSession.editBar.
     /// Built on the first search, not at window setup: the bar is hidden
     /// until then and cost ~20 ms on the launch path.
     func installFindBar() {
@@ -154,9 +149,7 @@ extension DocumentSession {
         bar.onModeChanged = { [weak self] mode in self?.searchModeDidChange(mode) }
         self.findBar = bar
 
-        let container = EditAccessoryContainerView(overlayBackdrop: true)
-        // The find bar floats over the top of the web view below the
-        // formatting slot, using its own backdrop and bottom hairline.
+        let container = FindBarOverlay()
         bar.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(bar)
         NSLayoutConstraint.activate([

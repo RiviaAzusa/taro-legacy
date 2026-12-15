@@ -21,11 +21,8 @@ final class DocumentTabLayoutTests: XCTestCase {
         split.addSplitViewItem(side)
         let editor = NSViewController()
         editor.view = NSView()
-        let slot = FormattingBarSlot()
         let canvas = NSView()
-        EditorChromeLayout.install(in: editor.view, chrome: NSStackView(), slot: slot, editor: canvas)
-        let button = NSButton(title: "Format", target: nil, action: nil)
-        slot.host(button)
+        EditorOverlayLayout.installCanvas(canvas, in: editor.view)
         let find = NSView()
         EditorOverlayLayout.pinFindOverlay(find, in: editor.view, above: canvas, topAnchorView: canvas)
         find.heightAnchor.constraint(equalToConstant: 36).isActive = true
@@ -54,13 +51,12 @@ final class DocumentTabLayoutTests: XCTestCase {
                 XCTAssertEqual(bar.convert(bar.bounds, to: nil).minY, expectedTop, accuracy: 0.5, line: line)
                 XCTAssertEqual(bar.frame.height, 36, line: line)
             }
-            XCTAssertEqual(slot.convert(slot.bounds, to: nil).maxY, expectedTop, accuracy: 0.5, line: line)
             for view in [canvas, find] {
                 XCTAssertEqual(view.convert(view.bounds, to: nil).maxY,
-                               expectedTop - FormattingBarMetrics.slotHeight, accuracy: 0.5, line: line)
+                               expectedTop, accuracy: 0.5, line: line)
             }
-            let point = button.convert(NSPoint(x: button.bounds.maxX - 25, y: 14), to: nil)
-            XCTAssertTrue(window.contentView?.hitTest(point)?.isDescendant(of: button) == true, line: line)
+            let point = find.convert(NSPoint(x: find.bounds.maxX - 25, y: 14), to: nil)
+            XCTAssertTrue(window.contentView?.hitTest(point)?.isDescendant(of: find) == true, line: line)
         }
         check([regular], visible: false)
         check([regular], always: true)
