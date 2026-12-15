@@ -20,7 +20,7 @@ final class DocumentTabBar: NSView {
     private(set) var buttons: [TabButton] = []
     private let pins = NSScrollView()
     private let regular = NSScrollView()
-    private let divider = NSBox()
+    var commitDrag: ((DocumentTab, Destination) -> Void)?
     private let plus = NSButton()
     private var items: [Item] = []
     private var selected: DocumentTab?
@@ -52,8 +52,6 @@ final class DocumentTabBar: NSView {
             scroll.horizontalScrollElasticity = .none
             addSubview(scroll)
         }
-        divider.boxType = .separator
-        addSubview(divider)
         plus.isBordered = false
         plus.image = NSImage(systemSymbolName: "plus", accessibilityDescription: NSLocalizedString("New Tab", comment: ""))
         plus.target = self
@@ -67,52 +65,181 @@ final class DocumentTabBar: NSView {
     func show(_ items: [Item], selected: DocumentTab, alwaysVisible: Bool) {
         isHidden = !alwaysVisible && items.count <= 1 && !items.contains { $0.id.isPinned }
         guard items != self.items || selected != self.selected else { return }
-        revealSelection = selected != self.selected || items.map(\.id) != self.items.map(\.id)
+        let orderChanged = items.map(\.id) != self.items.map(\.id)
+        revealSelection = selected != self.selected || orderChanged
+        if orderChanged { resetDrag() }
         self.items = items
         self.selected = selected
-        highlight?.removeFromSuperview()
-        highlight = nil
-        buttons.forEach { $0.removeFromSuperview() }
+        var old = Dictionary(uniqueKeysWithValues: buttons.map { ($0.item.id, $0) })
         buttons = items.map { item in
-            let button = TabButton(item: item, selected: item.id == selected, bar: self)
-            let host = (item.id.isPinned ? pins : regular).documentView
-            if #available(macOS 26.0, *), item.id == selected {
-                let glass = NSGlassEffectView()
-                glass.cornerRadius = 14
-                host?.addSubview(glass)
-                highlight = glass
-            }
-            host?.addSubview(button)
+            let button = old.removeValue(forKey: item.id) ?? TabButton(item: item, selected: false, bar: self)
+            button.item = item
+            button.selected = item.id == selected
+            button.setAccessibilityLabel(item.title)
+            button.setAccessibilityValue(button.selected)
+            if button.superview == nil { host(for: item.id).addSubview(button) }
             return button
         }
+        old.values.forEach { $0.removeFromSuperview() }
+        if #available(macOS 26.0, *), highlight == nil {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 14
+            highlight = glass
+        }
+        highlight?.isHidden = !buttons.contains { $0.selected }
         updateTheme()
         needsLayout = true
     }
 
+    enum Destination: Equatable {
+        case pinned(index: Int), regular(index: Int)
+    }
+
+    private struct Drag {
+        let button: TabButton
+        let boundary: CGFloat
+        let anchor: CGFloat
+        var x: CGFloat
+        var destination: Destination
+    }
+
+    private var drag: Drag?
+    private let timing = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.2, 1)
+
+    private func host(for id: DocumentTab) -> NSView {
+        (id.isPinned ? pins : regular).documentView!
+    }
+
+    private func lift(_ view: NSView, into host: NSView, below sibling: NSView? = nil) {
+        guard view.superview !== host else { return }
+        let frame = view.convert(view.bounds, to: host)
+        host.addSubview(view, positioned: sibling == nil ? .above : .below, relativeTo: sibling)
+        view.frame = frame
+    }
+
+    func track(_ button: TabButton, x: CGFloat, start: CGFloat) {
+        guard buttons.contains(button) else { return }
+        if drag == nil {
+            let frame = button.convert(button.bounds, to: self)
+            let boundary = pins.frame.width == 0 ? 36 : pins.frame.maxX + 3
+            drag = Drag(button: button, boundary: boundary, anchor: (start - frame.minX) / max(1, frame.width),
+                        x: x, destination: .regular(index: 0))
+            lift(button, into: self)
+        }
+        guard let boundary = drag?.boundary else { return }
+        drag?.x = x
+        button.previewPinned = button.item.canPin && x <= boundary
+        button.needsDisplay = true
+        autoscroll(button.previewPinned == true ? pins : regular, x: x)
+        layoutSlots()
+    }
+
+    private func autoscroll(_ scroll: NSScrollView, x: CGFloat) {
+        let clip = scroll.contentView
+        guard let document = scroll.documentView, document.frame.width > clip.bounds.width else { return }
+        let delta: CGFloat
+        if x < scroll.frame.minX + 16 { delta = -10 }
+        else if x > scroll.frame.maxX - 16 { delta = 10 }
+        else { return }
+        let next = min(max(0, clip.bounds.minX + delta), document.frame.width - clip.bounds.width)
+        clip.scroll(to: NSPoint(x: next, y: 0))
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func resetDrag() {
+        guard let button = drag?.button else { return }
+        drag = nil
+        button.previewPinned = nil
+        lift(button, into: host(for: button.item.id))
+        button.needsDisplay = true
+        needsLayout = true
+    }
+
+    func finishDrag() {
+        guard let drag else { return }
+        resetDrag()
+        let id = drag.button.item.id
+        if let commitDrag {
+            commitDrag(id, drag.destination)
+        } else {
+            let group = buttons.filter { $0.item.id.isPinned == id.isPinned }
+            switch drag.destination {
+            case .pinned(let i), .regular(let i):
+                if group.indices.contains(i) { reorder(id, over: group[i].item.id) }
+            }
+        }
+    }
+
     override func layout() {
         super.layout()
-        let count = buttons.prefix { $0.item.id.isPinned }.count
+        layoutSlots()
+    }
+
+    private func layoutSlots() {
+        var slots = buttons.filter { $0 !== drag?.button }
+        let pinned = drag?.button.previewPinned == true
+        let count = slots.prefix { $0.item.id.isPinned }.count + (pinned ? 1 : 0)
         let remaining = buttons.count - count
         let width = max(0, bounds.width - 48)
         let pinnedWidth = min(CGFloat(count) * 32, remaining == 0 ? width : max(32, width - 112))
         pins.frame = NSRect(x: 8, y: 0, width: pinnedWidth, height: 36)
-        divider.isHidden = count == 0 || remaining == 0
-        divider.frame = NSRect(x: pins.frame.maxX + 3, y: 9, width: 1, height: 18)
-        let start = pins.frame.maxX + (divider.isHidden ? 0 : 10)
+        let start = pins.frame.maxX + (count > 0 && remaining > 0 ? 6 : 0)
         regular.frame = NSRect(x: start, y: 0, width: max(0, bounds.width - start - 40), height: 36)
         plus.frame = NSRect(x: bounds.width - 36, y: 4, width: 28, height: 28)
         let step = max(112, floor(regular.frame.width / CGFloat(max(1, remaining))))
         pins.documentView?.frame.size = NSSize(width: CGFloat(count) * 32, height: 36)
         regular.documentView?.frame.size = NSSize(width: CGFloat(remaining) * step, height: 36)
-        for (i, button) in buttons.enumerated() {
-            let x = i < count ? CGFloat(i) * 32 : CGFloat(i - count) * step
-            button.frame = NSRect(x: x + 2, y: 4, width: i < count ? 28 : step - 4, height: 28)
-            if button.item.id == selected {
-                highlight?.frame = button.frame
-                if revealSelection { button.scrollToVisible(button.bounds) }
+        if let drag {
+            let scroll = pinned ? pins : regular
+            let x = drag.x - scroll.frame.minX + scroll.contentView.bounds.minX
+            let across = pinned != drag.button.item.id.isPinned
+            let slot = Int(floor(x / (pinned ? 32 : step) + (across ? 0.5 : 0)))
+            let index = min(max(0, slot), (pinned ? count : remaining) - 1)
+            self.drag?.destination = pinned ? .pinned(index: index) : .regular(index: index)
+            slots.insert(drag.button, at: pinned ? index : count + index)
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            context.timingFunction = timing
+            for (i, button) in slots.enumerated() {
+                let stride: CGFloat = i < count ? 32 : step
+                let x = CGFloat(i < count ? i : i - count) * stride
+                var frame = NSRect(x: x + 2, y: 4, width: stride - 4, height: 28)
+                let floating = button === drag?.button
+                if let drag, floating {
+                    let left = button.item.canPin ? 8 : start
+                    frame.origin.x = max(left, min(drag.x - frame.width * drag.anchor, bounds.width - 40 - frame.width))
+                }
+                position(button, at: frame, floating: floating)
+                if button.selected, let highlight, let host = button.superview {
+                    lift(highlight, into: host, below: button)
+                    position(highlight, at: frame, floating: floating)
+                }
+                if button.selected && revealSelection && drag == nil { button.superview?.scrollToVisible(frame) }
             }
         }
         revealSelection = false
+    }
+
+    private func position(_ view: NSView, at frame: NSRect, floating: Bool) {
+        guard view.frame != frame else { return }
+        if window?.isVisible != true || view.frame.isEmpty {
+            view.frame = frame
+        } else if floating {
+            let width = view.layer?.presentation()?.bounds.width ?? view.frame.width
+            let changed = view.frame.width != frame.width
+            view.frame = frame
+            if changed {
+                let animation = CABasicAnimation(keyPath: "bounds.size.width")
+                animation.fromValue = width
+                animation.toValue = frame.width
+                animation.duration = 0.22
+                animation.timingFunction = timing
+                view.layer?.add(animation, forKey: "morph")
+            }
+        } else {
+            view.animator().frame = frame
+        }
     }
 
     func reorder(_ source: DocumentTab, over target: DocumentTab) {
@@ -148,9 +275,10 @@ final class DocumentTabBar: NSView {
 }
 
 final class TabButton: NSView {
-    let item: DocumentTabBar.Item
+    var item: DocumentTabBar.Item
+    var previewPinned: Bool?
     private weak var bar: DocumentTabBar?
-    private let selected: Bool
+    var selected: Bool
     private var hovering = false { didSet { needsDisplay = true } }
     private var start: NSPoint?
     private var dragging = false
@@ -187,19 +315,17 @@ final class TabButton: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start, abs(start.x - event.locationInWindow.x) > 3 else { return }
+        guard let bar, let start, dragging || abs(start.x - event.locationInWindow.x) > 3 else { return }
         dragging = true
-        autoscroll(with: event)
-        alphaValue = 0.55
+        bar.track(self, x: bar.convert(event.locationInWindow, from: nil).x,
+                  start: bar.convert(start, from: nil).x)
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { start = nil; alphaValue = 1 }
+        defer { start = nil; dragging = false }
         let point = convert(event.locationInWindow, from: nil)
         if dragging {
-            if let target = bar?.buttons.first(where: {
-                $0.visibleRect.contains($0.convert(event.locationInWindow, from: nil))
-            }) { bar?.reorder(item.id, over: target.item.id) }
+            bar?.finishDrag()
         } else if bounds.contains(point) {
             if hovering && !item.id.isPinned && point.x < 24 { bar?.perform?(item.id, .close) }
             else { bar?.select?(item.id) }
@@ -217,13 +343,18 @@ final class TabButton: NSView {
         }
         NSColor.labelColor.withAlphaComponent(hovering ? 0.12 : (selected ? 0 : 0.055)).setFill()
         shape.fill()
-        let pinned = item.id.isPinned
+        let pinned = previewPinned ?? item.id.isPinned
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         style.lineBreakMode = .byTruncatingMiddle
         let text: String
-        if case .pinned(let path) = item.id { text = DocumentTab.badge(URL(fileURLWithPath: path)) }
-        else { text = item.title }
+        if pinned {
+            let name: String
+            if case .pinned(let path) = item.id { name = path } else { name = item.title }
+            text = DocumentTab.badge(URL(fileURLWithPath: name))
+        } else {
+            text = item.title
+        }
         let font = NSFont.systemFont(ofSize: pinned ? 14 : 12, weight: selected ? .medium : .regular)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: style,
             .foregroundColor: selected ? NSColor.labelColor : NSColor.secondaryLabelColor]

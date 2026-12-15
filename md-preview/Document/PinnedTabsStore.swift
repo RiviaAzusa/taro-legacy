@@ -33,6 +33,23 @@ final class PinnedTabsStore {
         else if Self.canPin(url) { update(paths + [url.persistedPath]) }
     }
 
+    func pin(_ url: URL, at index: Int) {
+        let path = url.persistedPath
+        guard paths.contains(path) || Self.canPin(url) else { return }
+        var ordered = paths.filter { $0 != path }
+        ordered.insert(path, at: min(max(0, index), ordered.count))
+        update(ordered)
+    }
+
+    // Keep the shortcut visible until its window has a regular tab ready.
+    func unpin(_ url: URL, afterOpening open: (@escaping @MainActor () -> Void) -> Void) {
+        guard let path = pinnedPath(for: url) else { return }
+        open { [weak self] in
+            guard let self, self.pinnedPath(for: url) == path else { return }
+            self.remove(url)
+        }
+    }
+
     func remove(_ url: URL) {
         let path = url.persistedPath
         update(paths.filter { $0 != path && !$0.hasPrefix(path + "/") })

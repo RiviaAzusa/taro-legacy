@@ -4,6 +4,69 @@ import XCTest
 
 @MainActor
 final class DocumentTabLayoutTests: XCTestCase {
+    func testDragSlotsAndPinLifecycle() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
+        defer {
+            defaults.removePersistentDomain(forName: root.lastPathComponent)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let store = PinnedTabsStore(defaults: defaults)
+        let urls = ["A.md", "B.md", "C.md"].map { root.appending(path: $0) }
+        for url in urls { try Data().write(to: url) }
+        store.pin(urls[0], at: -1)
+        store.pin(urls[1], at: 20)
+        let pins = store.paths.map { DocumentTabBar.Item(id: .pinned($0), title: $0, edited: false, canPin: true) }
+        let note = DocumentTabBar.Item(id: .regular(UUID()), title: "C.md", edited: false, canPin: true)
+        let draft = DocumentTabBar.Item(id: .regular(UUID()), title: "Draft", edited: true, canPin: false)
+        let bar = DocumentTabBar()
+        bar.show(pins + [note, draft], selected: note.id, alwaysVisible: true)
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertFalse(bar.subviews.contains { $0 is NSBox })
+        var destination: DocumentTabBar.Destination?
+        bar.commitDrag = { _, target in
+            destination = target
+            if case .pinned(let index) = target { store.pin(urls[2], at: index) }
+        }
+        let button = bar.buttons[2]
+        let next = bar.buttons[3]
+        bar.track(button, x: 550, start: 200)
+        XCTAssertTrue(button.superview === bar)
+        XCTAssertEqual(next.frame.minX, 2)
+        bar.finishDrag()
+        XCTAssertEqual(destination, .regular(index: 1))
+        bar.layoutSubtreeIfNeeded()
+        bar.track(button, x: 40, start: 200)
+        XCTAssertEqual(button.frame.width, 28)
+        XCTAssertEqual(bar.buttons[1].frame.minX, 66)
+        bar.finishDrag()
+        XCTAssertEqual(destination, .pinned(index: 1))
+        XCTAssertEqual(store.paths, [urls[0], urls[2], urls[1]].map(\.persistedPath))
+        store.pin(urls[1], at: 0)
+        XCTAssertEqual(store.paths.first, urls[1].persistedPath)
+        bar.show(pins + [draft], selected: draft.id, alwaysVisible: true)
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertTrue(bar.buttons.last === next)
+        bar.track(next, x: -40, start: 200)
+        XCTAssertEqual(next.frame.minX, 78)
+        XCTAssertGreaterThan(next.frame.width, 28)
+        bar.finishDrag()
+        XCTAssertEqual(destination, .regular(index: 0))
+        bar.layoutSubtreeIfNeeded()
+        let pin = bar.buttons[0]
+        bar.track(pin, x: 540, start: 24)
+        XCTAssertGreaterThan(pin.frame.width, 28)
+        bar.finishDrag()
+        XCTAssertEqual(destination, .regular(index: 1))
+        var opened: (@MainActor () -> Void)?
+        store.unpin(urls[0]) { opened = $0 }
+        XCTAssertTrue(store.contains(urls[0]))
+        try XCTUnwrap(opened)()
+        XCTAssertFalse(store.contains(urls[0]))
+    }
+
     func testTabVisibilityAndSwitchingLeaveChromeClickable() throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
