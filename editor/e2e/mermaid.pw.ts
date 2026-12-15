@@ -71,7 +71,7 @@ test('beautified flowchart and official sequence diagram use live theme colors',
   for (const shape of await flow.locator('.node :is(rect, path, polygon, circle, ellipse, .label-container)').all()) {
     await expect(shape).toHaveCSS('stroke-width', '1px')
   }
-  await expect(flow.locator('.edgeLabel rect.background').first()).toHaveCSS('rx', '8px')
+  await expect(flow.locator('.edgeLabel rect.background').first()).toHaveCSS('rx', '6px')
   await expect(flow.locator('marker[id$="-pointEnd"] path').first()).toHaveCSS('fill', 'none')
   await expect(seq.locator('.actor').first()).toBeVisible()
   await expect(seq.locator('.beautified-decision')).toHaveCount(0)
@@ -348,4 +348,78 @@ test('Copy image uses the browser PNG clipboard item outside the host', async ({
   await block.getByRole('button', { name: 'Copy image' }).click()
   await expect(page.locator('body')).toHaveAttribute('data-clipboard-type', 'image/png')
   await expect(block.getByRole('button', { name: 'Copied' })).toBeVisible()
+})
+
+test('紧凑流程图在阅读时允许选词，在编辑时选块并通过方向键离开', async ({ page }) => {
+  await openEditor(page)
+  const markdown = '```rust\n\ndef main():\n```\n\nHello\n\nsdfd  \n  \nsdfdsf 就烂了为什么行间距这个。\n\n\n\n&nbsp;\n\n&nbsp;\n\n```mermaid\ngraph LR\n    A[需求提出] --> B[需求评审]\n    B --> C[方案设计]\n    C --> D[开发实现]\n    D --> E[测试验收]\n    E --> F{验收是否通过}\n    F -- 否 --> G[修复问题]\n    G --> E\n    F -- 是 --> H[发布上线]\n    H --> I[复盘总结]\n```'
+  await loadMarkdown(page, markdown, 'readonly')
+  await page.evaluate(() => {
+    document.documentElement.dataset.browserPreview = 'true'
+    window.menuSnapshots = []
+    window.webkit = { messageHandlers: { taroEditor: { postMessage(event) {
+      if (event.type === 'contextMenu') window.menuSnapshots.push(event.payload)
+    } } } }
+  })
+  const svg = page.locator('.mermaid-preview svg')
+  const rect = svg.locator('.node > rect.label-container').first()
+  const label = svg.locator('.node text').first()
+  await expect(rect).toBeVisible()
+  const size = (await rect.boundingBox())!
+  expect(size.width).toBeLessThan(115)
+  expect(size.height).toBeLessThan(48)
+  expect(await svg.evaluate(el => el.clientWidth > el.parentElement!.clientWidth)).toBe(true)
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate(theme => window.__taroEditor.setTheme(theme), theme)
+    await expect(rect).toHaveCSS('fill', theme === 'dark' ? 'rgb(38, 38, 38)' : 'rgb(249, 249, 249)')
+    await page.screenshot({ path: resolve(snapshots, 'test_mp-' + theme + '.png') })
+  }
+  const box = (await label.boundingBox())!
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + 1, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, y, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.locator('.mermaid-block.ProseMirror-selectednode')).toHaveCount(0)
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('需求')
+  await page.mouse.click(box.x + 8, y, { button: 'right' })
+  expect(await page.evaluate(() => window.menuSnapshots.at(-1))).toMatchObject({ hit: 'mermaid', selectionText: '需求' })
+  await page.evaluate(() => window.__taroEditor.setMode('wysiwyg'))
+  await expect(svg).toHaveCSS('user-select', 'none')
+  for (const key of ['ArrowRight', 'ArrowDown']) {
+    await label.click()
+    await expect(page.locator('.mermaid-block.ProseMirror-selectednode')).toHaveCount(1)
+    await page.mouse.move(box.x + 1, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width, y, { steps: 6 })
+    await page.mouse.up()
+    await expect(page.locator('.mermaid-block.ProseMirror-selectednode')).toHaveCount(1)
+    expect(await label.evaluate(el => el.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })))).toBe(false)
+    await page.keyboard.press(key)
+    await expect(page.locator('.taro-end-caret')).toBeVisible()
+    await expect(page.locator('.ProseMirror-gapcursor')).toHaveCount(0)
+    await expectClean(page, markdown)
+  }
+})
+
+test('分组流程图按长标签扩展并保留决策回边与标签留白', async ({ page }) => {
+  await openEditor(page)
+  const markdown = fence([
+    'flowchart TD',
+    '  subgraph 审核',
+    '    A[核对需求变更清单与全部验收记录] --> B{通过}',
+    '    B -->|需要修改| A',
+    '  end',
+    '  B -->|通过| C[发布]',
+  ].join('\n'))
+  await loadMarkdown(page, markdown, 'readonly')
+  const svg = page.locator('.mermaid-preview svg')
+  await expect(svg.locator('.cluster')).toBeVisible()
+  const long = svg.locator('.node').filter({ hasText: '核对需求' })
+  const text = (await long.locator('text').boundingBox())!
+  const shape = (await long.locator('rect.label-container').boundingBox())!
+  expect(Math.abs(shape.width - text.width - 36)).toBeLessThan(2)
+  await expect(svg.locator('.beautified-decision > rect.label-container')).toHaveCSS('stroke-dasharray', '2px, 2px')
+  await expect(svg.locator('.edgeLabel rect.background')).toHaveCount(2)
+  await expectClean(page, markdown)
 })

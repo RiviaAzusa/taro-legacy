@@ -154,6 +154,7 @@ body {
   caret-color: var(--text);
   line-height: var(--mdp-line-height, 1.6);
 }
+.tiptap > .ProseMirror-gapcursor:first-child + *,
 .tiptap > :first-child { margin-top: 0 !important; }
 .tiptap p { margin: var(--paragraph-gap) 0 0; line-height: inherit; }
 .tiptap p :where(a, code, strong, em, s, span) { line-height: inherit; }
@@ -607,9 +608,17 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
   display: none;
   position: absolute;
   pointer-events: none;
-  width: 20px;
-  margin-top: 4px;
-  border-top: 1px solid var(--text);
+  width: 1px;
+  height: 1.2em;
+  border: none;
+  background: var(--text);
+  animation: taro-caret-blink 1s step-end infinite;
+}
+.tiptap > .ProseMirror-gapcursor:first-child { transform: translateY(-75%); }
+.tiptap > hr + .ProseMirror-gapcursor { transform: translateY(-25%); }
+.tiptap .ProseMirror-gapcursor::after { content: none; width: 0; border: none; }
+.editor-mount[data-mode="readonly"] .ProseMirror-gapcursor {
+  display: none !important;
 }
 .tiptap.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
 .tiptap[contenteditable="true"]:has(> .taro-end-caret) {
@@ -705,6 +714,15 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
   min-width: 0;
   margin: 12px 0 0;
 }
+.editor-mount[data-mode="readonly"] .mermaid-preview {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.editor-mount[data-mode="wysiwyg"] .mermaid-preview,
+.editor-mount[data-mode="wysiwyg"] .mermaid-preview svg {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .mermaid-preview {
   overflow-x: auto;
   padding: 12px 0;
@@ -730,3 +748,44 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
 .editor-mount[data-mode="readonly"] .mermaid-block > .block-actions:has(.mermaid-copy[hidden]) {
   display: none;
 }
+
+.taro-heading-folded-content { display: none !important; }
+.tiptap > :is(h1, h2, h3, h4, h5, h6) { position: relative; }
+.tiptap :is(.fold-chevron, .fold-pill) {
+  border: none;
+  padding: 0;
+  color: var(--secondary);
+  background: transparent;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  font: inherit;
+}
+.tiptap .fold-chevron {
+  position: absolute;
+  top: 0;
+  left: -26px;
+  width: 24px;
+  height: 1lh;
+  display: none;
+  place-items: center;
+}
+.editor-mount[data-mode="readonly"] .fold-chevron::after {
+  content: "";
+  position: absolute;
+  inset: 0 -2px 0 0;
+}
+.editor-mount[data-mode="wysiwyg"] .fold-chevron { left: -52px; width: 20px; }
+.editor-mount[data-mode="wysiwyg"]:not(.has-fold-margin) .fold-chevron { display: none; }
+.tiptap > :is(:hover, .taro-heading-is-folded) > .fold-chevron,
+.tiptap.ProseMirror-focused > .heading-caret > .fold-chevron { display: grid; }
+.taro-heading-is-folded > .fold-chevron svg { transform: rotate(-90deg); }
+.tiptap .fold-pill {
+  margin-inline-start: 0.6em;
+  padding: 0 0.55em 0.15em;
+  vertical-align: middle;
+  font: 600 13px/1.2 system-ui;
+  border-radius: 1em;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.tiptap :is(.fold-chevron, .fold-pill):hover { color: var(--text); }

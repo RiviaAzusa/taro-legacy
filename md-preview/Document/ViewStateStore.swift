@@ -11,16 +11,20 @@ nonisolated struct DocumentViewState: Codable, Equatable, Sendable {
     var scrollY: Double?
     var position: ReadingPosition?
     var codeWrapOverrides: [String: Bool]?
+    var foldedHeadings: [String]?
     var collapsedHeadings: [String]?
 
     mutating func compact() -> Bool {
         if let y = scrollY, !y.isFinite || y < 20 { scrollY = nil }
         if scrollY == nil { position = nil }
         if codeWrapOverrides?.isEmpty == true { codeWrapOverrides = nil }
+        if let headings = foldedHeadings {
+            foldedHeadings = headings.isEmpty ? nil : Set(headings).sorted()
+        }
         if let headings = collapsedHeadings {
             collapsedHeadings = headings.isEmpty ? nil : Set(headings).sorted()
         }
-        return scrollY == nil && codeWrapOverrides == nil && collapsedHeadings == nil
+        return scrollY == nil && codeWrapOverrides == nil && collapsedHeadings == nil && foldedHeadings == nil
     }
 }
 
@@ -84,6 +88,7 @@ final class ViewStateStore {
                 document.position = destination.position
             }
             document.codeWrapOverrides = document.codeWrapOverrides ?? destination.codeWrapOverrides
+            document.foldedHeadings = document.foldedHeadings ?? destination.foldedHeadings
             document.collapsedHeadings = document.collapsedHeadings ?? destination.collapsedHeadings
         }
         document.lastAccessedAt = Date.timeIntervalSinceReferenceDate

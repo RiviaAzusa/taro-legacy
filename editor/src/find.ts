@@ -1,3 +1,4 @@
+import { revealPosition } from './heading-fold.ts'
 import { Extension, type Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
@@ -247,6 +248,8 @@ export function moveFind(editor: Editor, direction: 1 | -1): FindResult {
 
 function scrollToMatch(view: EditorView, state: FindPluginState | undefined, behavior?: ScrollBehavior): void {
   if (view.composing || !state || state.needsRefresh || state.activeIndex < 0) return
+  const match = state.ranges[state.activeIndex]
+  if (match) revealPosition(view, match.from)
   view.dom.querySelector('.taro-find-active')?.scrollIntoView?.({ block: 'center', behavior })
 }
 

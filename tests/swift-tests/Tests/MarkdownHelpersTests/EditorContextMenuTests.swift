@@ -50,6 +50,7 @@ final class EditorContextMenuTests: XCTestCase {
         let context = ContextMenuContext(surface: .editorCanvas, editorMode: .richText, hitTarget: .link)
         XCTAssertEqual(ContextMenuResolution.resolve(context: context, blueprint: .editor(context, inTable: true))
             .itemIDsBySection.last, [.tableActions])
+        XCTAssertEqual(menu(.readOnly, .mermaid, selection: true).first, [.copy])
         XCTAssertEqual(menu(.readOnly, .mermaid), [[.copyMermaidAsImage, .copyMermaidSource]])
     }
 

@@ -9,7 +9,8 @@ import { TableKit } from '@tiptap/extension-table'
 import StarterKit from '@tiptap/starter-kit'
 import { common, createLowlight } from 'lowlight'
 import { copyPlainText, MarkdownClipboard } from './clipboard.ts'
-import { EndOfDocument } from './end-of-document.ts'
+import { HeadingFold } from './heading-fold.ts'
+import { EndOfDocument, focusDocumentEnd } from './end-of-document.ts'
 import { Find } from './find.ts'
 import { InlineCode, MarkdownEscape, MarkdownWithCodeSpans } from './inline-code.ts'
 import { bindCopyAction, blockAction } from './block-actions.ts'
@@ -424,6 +425,17 @@ export const FencedCodeBlock = CodeBlockLowlight.extend<CodeBlockLowlightOptions
     delete shortcuts['Mod-Alt-c']
     return {
       ...shortcuts,
+      ArrowDown: props => {
+        const { state, view } = this.editor
+        const { selection } = state
+        if (!view.editable || view.composing || !(selection instanceof TextSelection) || !selection.empty) return false
+        const { $head } = selection
+        if ($head.parent.type !== this.type) return false
+        if ($head.depth !== 1 || $head.after() !== state.doc.content.size) return shortcuts.ArrowDown?.(props) ?? false
+        if (!view.endOfTextblock('down')) return false
+        focusDocumentEnd(view, true)
+        return true
+      },
       Backspace: () => {
         const { state, view } = this.editor
         const { selection } = state
@@ -604,6 +616,7 @@ export function createEditor(
       IMEKeyGuard,
       EditorSelection,
       EndOfDocument,
+      HeadingFold,
       InlineCode,
       MarkdownEscape,
       MarkdownTyping,

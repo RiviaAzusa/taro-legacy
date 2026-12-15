@@ -28,9 +28,9 @@ export function beautifiedLayout(elk: LayoutLoaderDefinition): LayoutLoaderDefin
             }
             if (rectangles.has(node.shape ?? '')) {
               node.shape = 'rect'
-              node.padding = 16
-              node.labelPaddingX = 36
-              node.height = Math.max(node.height ?? 0, 60)
+              node.padding = 10
+              node.labelPaddingX = 18
+              node.height = Math.max(node.height ?? 0, 40)
             }
           }
           await renderer.render(graph, svg, helpers, options)
@@ -41,14 +41,14 @@ export function beautifiedLayout(elk: LayoutLoaderDefinition): LayoutLoaderDefin
             const rect = label.querySelector<SVGRectElement>('rect.background')
             if (!text?.textContent?.trim() || !rect) return
             const box = text.getBBox()
-            const height = Math.max(28, box.height + 10)
-            rect.setAttribute('x', String(box.x - 12))
+            const height = Math.max(22, box.height + 8)
+            rect.setAttribute('x', String(box.x - 8))
             rect.setAttribute('y', String(box.y - (height - box.height) / 2))
-            rect.setAttribute('width', String(box.width + 24))
+            rect.setAttribute('width', String(box.width + 16))
             rect.setAttribute('height', String(height))
             rect.style.removeProperty('stroke')
-            rect.style.setProperty('rx', '8px')
-            rect.style.setProperty('ry', '8px')
+            rect.style.setProperty('rx', '6px')
+            rect.style.setProperty('ry', '6px')
             label.setAttribute('transform', `translate(${-box.x - box.width / 2},${-box.y - box.height / 2})`)
           })
 

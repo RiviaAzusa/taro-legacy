@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { GapCursor } from '@tiptap/pm/gapcursor'
 import { closeHistory } from '@tiptap/pm/history'
 import { Plugin, Selection, TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { Mappable } from '@tiptap/pm/transform'
@@ -33,13 +34,13 @@ class EndOfDocumentSelection extends Selection {
 
 Selection.jsonID('taroEndOfDocument', EndOfDocumentSelection)
 
-export function focusDocumentEnd(view: EditorView): void {
+export function focusDocumentEnd(view: EditorView, afterBlock = false): void {
   const { state } = view
   let last = state.doc.lastChild
   while (last && !last.isTextblock && !last.isAtom && last.type.name !== 'table') {
     last = last.lastChild
   }
-  const selection = last?.isTextblock ? Selection.atEnd(state.doc) : new EndOfDocumentSelection(state.doc)
+  const selection = last?.isTextblock && !afterBlock ? Selection.atEnd(state.doc) : new EndOfDocumentSelection(state.doc)
   view.dispatch(state.tr.setSelection(selection))
   view.focus()
   placeNativeCaret(view)
@@ -87,6 +88,20 @@ export const EndOfDocument = Extension.create({
       return tr
     }
     return [new Plugin({
+      appendTransaction: (_, __, state) => {
+        if (!this.editor.isEditable || !(state.selection instanceof GapCursor) ||
+            state.selection.head !== state.doc.content.size) return null
+        const view = this.editor.view
+        const scroller = view.dom.ownerDocument.scrollingElement
+        const atBottom = scroller && scroller.scrollTop > 0 &&
+          scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+        queueMicrotask(() => {
+          if (view.isDestroyed || !isVirtualEnd(view)) return
+          if (view.hasFocus()) placeNativeCaret(view)
+          if (atBottom) scroller.scrollTop = scroller.scrollHeight
+        })
+        return state.tr.setSelection(new EndOfDocumentSelection(state.doc))
+      },
       props: {
         decorations(state) {
           if (!(state.selection instanceof EndOfDocumentSelection)) return null
