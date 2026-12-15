@@ -55,6 +55,68 @@ final class DocumentTabLayoutTests: XCTestCase {
         XCTAssertEqual(commits, [items[1].id])
     }
 
+    func testDragReservesVisualCenterAndSettlesClearOfNeighbors() {
+        _ = NSApplication.shared
+        let bar = DocumentTabBar()
+        bar.setFrameSize(NSSize(width: 780, height: 36))
+        let items = ["A", "B", "C", "计划", "Roadmap", "Notes"].enumerated().map { index, title in
+            DocumentTabBar.Item(id: index < 3 ? .pinned("/" + title) : .regular(UUID()),
+                                title: title, edited: false, canPin: true)
+        }
+        bar.show(items, selected: items[4].id, alwaysVisible: true)
+        bar.layoutSubtreeIfNeeded()
+        let button = bar.buttons[3]
+        let original = button.convert(button.bounds, to: bar)
+        var destination: DocumentTabBar.Destination?
+        bar.commitDrag = { _, target in destination = target }
+        for start in [156, original.minX + original.width * 0.1, original.maxX - original.width * 0.1] {
+            for x in stride(from: 0, through: 780, by: 1) {
+                bar.track(button, x: CGFloat(x), start: start)
+                let pinned = x <= 107
+                let origin: CGFloat = pinned ? 8 : 110
+                let step: CGFloat = pinned ? 32 : 210
+                let index = Int(floor((button.frame.midX - origin) / step))
+                if x == 91 && start == 156 {
+                    XCTAssertEqual(index, 2)
+                    XCTAssertEqual(bar.buttons[2].frame.minX, 98)
+                }
+                bar.settleDrag()
+                XCTAssertEqual(button.frame.midX, origin + (CGFloat(index) + 0.5) * step)
+                for neighbor in bar.buttons where neighbor !== button {
+                    let frame = neighbor.convert(neighbor.bounds, to: bar)
+                    XCTAssertGreaterThanOrEqual(max(frame.minX - button.frame.maxX, button.frame.minX - frame.maxX), 4)
+                }
+                bar.finishDrag()
+                XCTAssertEqual(destination, pinned ? .pinned(index: index) : .regular(index: index))
+                bar.layoutSubtreeIfNeeded()
+            }
+        }
+    }
+
+    func testUnpinPreviewHasOpaqueBackingAndTracksGrabPoint() throws {
+        _ = NSApplication.shared
+        let bar = DocumentTabBar()
+        let window = NSWindow(contentRect: bar.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = bar
+        let pin = DocumentTabBar.Item(id: .pinned("/A"), title: "A", edited: false, canPin: true)
+        let note = DocumentTabBar.Item(id: .regular(UUID()), title: "B", edited: false, canPin: true)
+        bar.show([pin, note], selected: note.id, alwaysVisible: true)
+        bar.layoutSubtreeIfNeeded()
+        let button = bar.buttons[0]
+        for (start, index) in [(12.8, 1), (35.2, 0)] {
+            bar.track(button, x: 284, start: start)
+            let bitmap = try XCTUnwrap(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+            button.cacheDisplay(in: button.bounds, to: bitmap)
+            let pixel = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 4, y: bitmap.pixelsHigh / 2))
+            XCTAssertEqual(pixel.alphaComponent, 1, accuracy: 0.01)
+            bar.settleDrag()
+            XCTAssertEqual(button.frame.minX, CGFloat(10 + index * 276))
+            bar.finishDrag()
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertNil(button.previewPinned)
+        }
+    }
+
     func testDragSlotsAndPinLifecycle() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -89,7 +151,7 @@ final class DocumentTabLayoutTests: XCTestCase {
         bar.finishDrag()
         XCTAssertEqual(destination, .regular(index: 1))
         bar.layoutSubtreeIfNeeded()
-        bar.track(button, x: 40, start: 200)
+        bar.track(button, x: 56, start: 200)
         XCTAssertEqual(button.frame.width, 28)
         XCTAssertEqual(bar.buttons[1].frame.minX, 66)
         bar.finishDrag()

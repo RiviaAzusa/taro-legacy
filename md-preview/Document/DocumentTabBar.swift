@@ -116,6 +116,7 @@ final class DocumentTabBar: NSView {
         let anchor: CGFloat
         var x: CGFloat
         var destination: Destination
+        var settled = false
     }
 
     private var drag: Drag?
@@ -145,9 +146,19 @@ final class DocumentTabBar: NSView {
         }
         guard let boundary = drag?.boundary else { return }
         drag?.x = x
+        drag?.settled = false
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(settleDrag), object: nil)
+        perform(#selector(settleDrag), with: nil, afterDelay: 0.15, inModes: [.common])
         button.previewPinned = button.item.canPin && x <= boundary
         button.needsDisplay = true
         autoscroll(button.previewPinned == true ? pins : regular, x: x)
+        layoutSlots()
+    }
+
+    // Follow the pointer during motion, then center the preview in its reserved slot.
+    @objc func settleDrag() {
+        guard drag != nil else { return }
+        drag?.settled = true
         layoutSlots()
     }
 
@@ -165,6 +176,7 @@ final class DocumentTabBar: NSView {
 
     fileprivate func resetDrag() {
         guard let button = drag?.button else { return }
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(settleDrag), object: nil)
         drag = nil
         button.resetGesture()
         button.previewPinned = nil
@@ -209,12 +221,21 @@ final class DocumentTabBar: NSView {
         let step = max(112, floor(regular.frame.width / CGFloat(max(1, remaining))))
         pins.documentView?.frame.size = NSSize(width: CGFloat(count) * 32, height: 36)
         regular.documentView?.frame.size = NSSize(width: CGFloat(remaining) * step, height: 36)
+        var floatingFrame = NSRect.zero
         if let drag {
             let scroll = pinned ? pins : regular
-            let x = drag.x - scroll.frame.minX + scroll.contentView.bounds.minX
-            let across = pinned != drag.button.item.id.isPinned
-            let slot = Int(floor(x / (pinned ? 32 : step) + (across ? 0.5 : 0)))
+            let stride = pinned ? 32 : step
+            let width = stride - 4
+            let origin = scroll.frame.minX - scroll.contentView.bounds.minX
+            let x = max(scroll.frame.minX, min(drag.x - width * drag.anchor, bounds.width - 40 - width))
+            floatingFrame = NSRect(x: x, y: 4, width: width, height: 28)
+            let slot = Int(floor((floatingFrame.midX - origin) / stride))
             let index = min(max(0, slot), (pinned ? count : remaining) - 1)
+            if drag.settled {
+                let slotX = CGFloat(index) * stride
+                scroll.documentView?.scrollToVisible(NSRect(x: slotX, y: 0, width: stride, height: 36))
+                floatingFrame.origin.x = scroll.frame.minX + slotX - scroll.contentView.bounds.minX + 2
+            }
             self.drag?.destination = pinned ? .pinned(index: index) : .regular(index: index)
             slots.insert(drag.button, at: pinned ? index : count + index)
         }
@@ -224,12 +245,8 @@ final class DocumentTabBar: NSView {
             for (i, button) in slots.enumerated() {
                 let stride: CGFloat = i < count ? 32 : step
                 let x = CGFloat(i < count ? i : i - count) * stride
-                var frame = NSRect(x: x + 2, y: 4, width: stride - 4, height: 28)
                 let floating = button === drag?.button
-                if let drag, floating {
-                    let left = button.item.canPin ? 8 : start
-                    frame.origin.x = max(left, min(drag.x - frame.width * drag.anchor, bounds.width - 40 - frame.width))
-                }
+                let frame = floating ? floatingFrame : NSRect(x: x + 2, y: 4, width: stride - 4, height: 28)
                 position(button, at: frame, floating: floating)
                 if button.selected, let highlight, let host = button.superview {
                     lift(highlight, into: host, below: button)
@@ -245,7 +262,7 @@ final class DocumentTabBar: NSView {
         guard view.frame != frame else { return }
         if window?.isVisible != true || view.frame.isEmpty {
             view.frame = frame
-        } else if floating {
+        } else if floating && drag?.settled == false {
             let width = view.layer?.presentation()?.bounds.width ?? view.frame.width
             let changed = view.frame.width != frame.width
             view.frame = frame
@@ -361,7 +378,15 @@ final class TabButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
-        if #unavailable(macOS 26.0), selected {
+        if previewPinned != nil {
+            let scheme: ThemeColorScheme = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+            let background = ThemeColorsSetting.current.color(.windowBackground, scheme)
+                ?? ThemeColorsSetting.defaultColor(.windowBackground, scheme)
+            background.withAlphaComponent(1).setFill()
+            shape.fill()
+            NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+            shape.stroke()
+        } else if #unavailable(macOS 26.0), selected {
             let scheme: ThemeColorScheme = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
             DocumentTabBarTheme.capsuleTint(colors: .current, scheme: scheme).setFill()
             shape.fill()
