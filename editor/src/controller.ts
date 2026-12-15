@@ -444,6 +444,16 @@ export class TaroEditorController implements TaroEditorBridge {
     }, { capture: true, signal })
     document.addEventListener('pointercancel', () => { this.pointerDownInCanvas = false }, { capture: true, signal })
     document.addEventListener('click', event => this.focusCanvasEnd(event), { signal })
+    // Some WebKit versions include zoom twice in a child's line-height: 1lh.
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:absolute;visibility:hidden;zoom:2;line-height:20px'
+    const child = probe.appendChild(document.createElement('span'))
+    child.style.lineHeight = '1lh'
+    document.body.append(probe)
+    if (parseFloat(getComputedStyle(child).lineHeight) === 40) {
+      this.elements.editor.style.setProperty('--heading-lh-scale', 'var(--editor-zoom)')
+    }
+    probe.remove()
     const updateLayout = () => {
       const editor = this.elements.editor
       editor.classList.toggle('has-fold-margin', editor.getBoundingClientRect().left >= 52 * this.zoomFactor)

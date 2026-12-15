@@ -177,6 +177,7 @@ body {
   overflow-wrap: anywhere;
   font-weight: 600;
   line-height: 1.25;
+  --heading-line-height: calc(1lh / var(--heading-lh-scale, 1));
   scroll-margin-top: 32px;
 }
 .tiptap :is(h1, h2, h3, h4, h5, h6) + :is(p, ul, ol, pre) {
@@ -198,7 +199,7 @@ body {
     top: 0;
     width: var(--heading-marker-width);
     font: 500 11px system-ui;
-    line-height: 1lh;
+    line-height: var(--heading-line-height);
     letter-spacing: normal;
     text-align: center;
     color: var(--tertiary);
@@ -783,8 +784,14 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
 .tiptap .fold-pill {
   margin-inline-start: 0.6em;
   padding: 0 0.55em 0.15em;
-  vertical-align: middle;
-  font: 600 13px/1.2 system-ui;
+  display: inline-grid;
+  place-content: center;
+  width: 26px;
+  height: 18px;
+  vertical-align: top;
+  font: 600 13px system-ui;
+  line-height: var(--heading-line-height);
+  transform: translateY(calc(0.5lh - 9px));
   border-radius: 1em;
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }

@@ -136,3 +136,25 @@ test('文首与分隔线之间只显示竖光标', async ({ page }) => {
   await expect(cursor).toBeHidden()
   await unchanged(page, rules)
 })
+
+test('缩放后标题改级标、折叠箭头与胶囊沿首行居中', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  const levels = [6, 5, 4, 3, 2, 1]
+  await load(page, levels.map(n => '#'.repeat(n) + ' Title\n\nBody').join('\n\n'))
+  await page.evaluate(keys => window.__taroEditor.setFoldedHeadings(keys), levels.map(n => 'L' + n + ':Title#0'))
+  for (const zoom of [0.85, 1, 1.5]) {
+    await page.evaluate(z => window.__taroEditor.setZoom(z), zoom)
+    const arrows = page.locator('.fold-chevron')
+    await expect(arrows.first()).toBeVisible()
+    const errors = await arrows.evaluateAll(items => items.map(item => {
+      const heading = item.parentElement!
+      const arrow = item.getBoundingClientRect()
+      const pill = heading.querySelector('.fold-pill')!.getBoundingClientRect()
+      const marker = parseFloat(getComputedStyle(heading, '::before').lineHeight)
+      return Math.max(Math.abs(arrow.y + arrow.height / 2 - pill.y - pill.height / 2),
+        Math.abs(marker - parseFloat(getComputedStyle(heading).lineHeight)))
+    }))
+    expect(errors).toHaveLength(6)
+    for (const error of errors) expect(error).toBeLessThan(1)
+  }
+})
