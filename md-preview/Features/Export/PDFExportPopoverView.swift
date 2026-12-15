@@ -10,20 +10,8 @@ struct PDFExportPopoverView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
             Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Appearance"))
-                Picker(L("Appearance"), selection: $options.currentTheme) {
-                    Text(L("Light Paper")).tag(false)
-                    Text(L("Current Theme")).tag(true)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Page Scale"))
-                Picker(L("Page Scale"), selection: $options.compact) {
-                    Text(verbatim: "100%").tag(false)
-                    Text(verbatim: "90%").tag(true)
-                }
-            }
+            setting(L("Appearance"), L("Light Paper"), L("Current Theme"), selection: $options.currentTheme)
+            setting(L("Page Scale"), "100%", "90%", selection: $options.compact)
             Button { export(options) } label: {
                 Label(L("Export PDF…"), systemImage: "arrow.down.doc")
                     .font(.system(size: 13, weight: .medium))
@@ -35,12 +23,51 @@ struct PDFExportPopoverView: View {
             .background(Capsule().fill(Color.primary.opacity(0.06)))
             .keyboardShortcut(.defaultAction)
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
         .padding(.horizontal, 28)
         .padding(.top, 14)
         .padding(.bottom, 20)
         .frame(width: 306)
         .onChange(of: options) { _, value in value.save() }
+    }
+
+    private func setting(_ title: String, _ first: String, _ second: String, selection: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            PDFSegments(labels: [first, second], selection: selection)
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel(title)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PDFSegments: NSViewRepresentable {
+    let labels: [String]
+    @Binding var selection: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: labels, trackingMode: .selectOne,
+                                         target: context.coordinator, action: #selector(Coordinator.select(_:)))
+        control.segmentDistribution = .fillEqually
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        control.selectedSegment = selection ? 1 : 0
+    }
+
+    final class Coordinator: NSObject {
+        let selection: Binding<Bool>
+
+        init(selection: Binding<Bool>) { self.selection = selection }
+
+        @objc func select(_ sender: NSSegmentedControl) {
+            selection.wrappedValue = sender.selectedSegment == 1
+        }
     }
 }
