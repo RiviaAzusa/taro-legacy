@@ -31,13 +31,18 @@ extension ContextMenuItemSpec {
 }
 
 extension ContextMenuBlueprint {
+    static func headingItems(current: Int? = nil) -> [ContextMenuItemSpec] {
+        ContextMenuItemID.headings.enumerated().map { level, id in
+            ContextMenuItemSpec(id: id, titleKey: level == 0 ? "Body" : "Heading \(level)",
+                                state: { _ in current == level ? .on : .off })
+        }
+    }
+
     private static var format: Self {
         Self(sections: [
             [.init(id: .bold, titleKey: "Bold"), .init(id: .italic, titleKey: "Italic"),
              .init(id: .strikethrough, titleKey: "Strikethrough"), .init(id: .inlineCode, titleKey: "Inline Code")],
-            [.init(id: .body, titleKey: "Body"), .init(id: .heading1, titleKey: "Heading 1"),
-             .init(id: .heading2, titleKey: "Heading 2"), .init(id: .heading3, titleKey: "Heading 3"),
-             .init(id: .blockQuote, titleKey: "Block Quote")],
+            headingItems() + [.init(id: .blockQuote, titleKey: "Block Quote")],
             [.init(id: .bulletedList, titleKey: "Bulleted List"), .init(id: .orderedList, titleKey: "Numbered List"),
              .init(id: .taskList, titleKey: "Task List")]
         ])
@@ -127,18 +132,17 @@ extension ContextMenuBlueprint {
 }
 
 extension ContextMenuItemID {
+    static let headings: [Self] = [.body, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6]
+
     var editorCommand: String? {
-        switch self {
+        if let level = Self.headings.firstIndex(of: self) { return "h\(level)" }
+        return switch self {
         case .bold, .italic, .strikethrough, .inlineCode, .orderedList, .taskList, .insertTable: rawValue
         case .insertRowAbove: "addRowBefore"
         case .insertRowBelow: "addRowAfter"
         case .insertColumnLeft: "addColumnBefore"
         case .insertColumnRight: "addColumnAfter"
         case .deleteRow, .deleteColumn, .deleteTable: rawValue
-        case .body: "h0"
-        case .heading1: "h1"
-        case .heading2: "h2"
-        case .heading3: "h3"
         case .blockQuote, .insertQuote: "blockquote"
         case .bulletedList: "bulletList"
         case .removeLink: "link"

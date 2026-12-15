@@ -24,8 +24,12 @@ test('right click captures the target before WebKit changes selection', async ({
   expect(await page.evaluate(() => window.menuSnapshots)).toMatchObject([
     { selectionText: 'selected', markdown: '**selected**', mode: 'wysiwyg', docVersion: 98 },
   ])
+  const linkSelection = () => page.evaluate(() =>
+    window.__taroEditor.captureLinkSelection(window.menuSnapshots.at(-1)!.bookmark))
+  expect(await linkSelection()).toMatchObject({ text: 'selected', rect: { width: expect.any(Number) } })
   await page.locator('.tiptap a').click({ button: 'right' })
   expect(await page.evaluate(() => window.menuSnapshots.at(-1))).toMatchObject({ hit: 'link', href: 'notes.md' })
+  expect(await linkSelection()).toMatchObject({ text: 'notes', href: 'notes.md', rect: { width: expect.any(Number) } })
   await page.locator('.tiptap td').last().click({ button: 'right' })
   const result = await page.evaluate(() => {
     const menu = window.menuSnapshots.at(-1)!

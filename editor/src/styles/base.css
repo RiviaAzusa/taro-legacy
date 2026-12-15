@@ -187,6 +187,33 @@ body {
 .tiptap h4 { font-size: 1.154em; }
 .tiptap h5 { font-size: 1em; }
 .tiptap h6 { font-size: 0.846em; }
+
+.editor-mount.has-heading-margin[data-mode="wysiwyg"] .tiptap > :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+  &::before {
+    content: var(--heading-label);
+    position: absolute;
+    right: 100%;
+    top: 0;
+    width: var(--heading-marker-width);
+    font: 500 11px system-ui;
+    line-height: 1lh;
+    letter-spacing: normal;
+    text-align: center;
+    color: var(--tertiary);
+    opacity: 0;
+    cursor: pointer;
+    user-select: none;
+  }
+  &:is(:hover, .heading-caret)::before { opacity: 1; }
+}
+.tiptap > h1 { --heading-label: "H1"; }
+.tiptap > h2 { --heading-label: "H2"; }
+.tiptap > h3 { --heading-label: "H3"; }
+.tiptap > h4 { --heading-label: "H4"; }
+.tiptap > h5 { --heading-label: "H5"; }
+.tiptap > h6 { --heading-label: "H6"; }
+
 .tiptap :is(h1, h2, h3, h4, h5, h6) code { font-size: inherit; }
 .tiptap a { color: var(--link); text-decoration: none; }
 .tiptap a:hover { text-decoration: underline; }

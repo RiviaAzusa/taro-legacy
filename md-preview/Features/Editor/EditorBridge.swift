@@ -112,57 +112,6 @@ nonisolated struct EditorBridgeDocument {
     }
 }
 
-nonisolated enum EditorListStyle: String, CaseIterable {
-    case none = "clearList"
-    case bulletList, orderedList, taskList
-
-    var title: String {
-        switch self {
-        case .none: NSLocalizedString("None", comment: "List style")
-        case .bulletList: NSLocalizedString("Bulleted List", comment: "List style")
-        case .orderedList: NSLocalizedString("Numbered List", comment: "List style")
-        case .taskList: NSLocalizedString("Task List", comment: "List style")
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .none: "paragraphsign"
-        case .bulletList: "list.bullet"
-        case .orderedList: "list.number"
-        case .taskList: "checklist"
-        }
-    }
-}
-
-nonisolated struct EditorFormattingState: Decodable {
-    let heading: Int?
-    let bold: Bool
-    let italic: Bool
-    let strike: Bool
-    let inlineCode: Bool
-    let bulletList: Bool
-    let orderedList: Bool
-    let taskList: Bool
-    let blockquote: Bool
-    let codeBlock: Bool
-    let link: Bool
-
-    var listStyle: EditorListStyle {
-        if bulletList { return .bulletList }
-        if orderedList { return .orderedList }
-        if taskList { return .taskList }
-        return .none
-    }
-
-    var commands: Set<String> {
-        let states = ["bold": bold, "italic": italic, "strikethrough": strike, "code": inlineCode,
-                      "bulletList": bulletList, "orderedList": orderedList, "taskList": taskList,
-                      "quote": blockquote, "codeBlock": codeBlock, "link": link]
-        return Set(states.filter(\.value).keys)
-    }
-}
-
 nonisolated struct EditorOutline: Decodable {
     struct Heading: Decodable {
         let anchor: String?
@@ -189,6 +138,15 @@ nonisolated struct EditorViewportRect: Decodable {
     let width: Double
     let height: Double
 
+    static func linkAnchor(_ rect: Self?, in bounds: NSRect, isFlipped: Bool) -> NSRect {
+        if let rect, rect.height > 0, rect.width >= 0 {
+            var anchor = rect.appKitRect(viewHeight: bounds.height, isFlipped: isFlipped)
+            anchor.size.width = max(1, anchor.width)
+            if anchor.intersects(bounds) { return anchor.intersection(bounds) }
+        }
+        return NSRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+    }
+
     /// Web DOM rectangles use a top-left origin and already include CSS zoom.
     func appKitRect(viewHeight: CGFloat, isFlipped: Bool = false) -> NSRect {
         let appKitY = isFlipped ? y : viewHeight - y - height
@@ -198,13 +156,17 @@ nonisolated struct EditorViewportRect: Decodable {
 
 nonisolated struct EditorNodeTarget: Decodable {
     enum Kind: String, Decodable {
-        case codeBlock, image, mermaid
+        case codeBlock, image, mermaid, heading
     }
 
     let docVersion: Int
     let contentRevision: Int
     let pos: Int
     let kind: Kind
+
+    func canEditHeading(mode: EditorMode, version: Int, revision: Int?, composing: Bool) -> Bool {
+        kind == .heading && mode == .wysiwyg && docVersion == version && contentRevision == revision && !composing
+    }
 
     var arguments: [String: Any] {
         ["docVersion": docVersion, "contentRevision": contentRevision, "pos": pos, "kind": kind.rawValue]
@@ -231,7 +193,7 @@ nonisolated struct EditorScrollUpdate: Decodable {
 
 nonisolated struct EditorBridgeEvent: Decodable {
     enum Kind: String, Decodable {
-        case contextMenu, ready, dirtyChanged, contentChanged, saveConfirmed, findResultChanged, compositionChanged, selectionChanged, outlineChanged, activeHeadingChanged, modeChanged, linkClicked, codeLanguageClicked, imageSizeClicked, mermaidEditClicked, codeWrapChanged, copyCode, copyImage, contentError
+        case contextMenu, ready, dirtyChanged, contentChanged, saveConfirmed, findResultChanged, compositionChanged, selectionChanged, outlineChanged, activeHeadingChanged, modeChanged, linkClicked, headingClicked, codeLanguageClicked, imageSizeClicked, mermaidEditClicked, codeWrapChanged, copyCode, copyImage, contentError
     }
 
     struct DropTarget: Decodable {
@@ -273,13 +235,13 @@ nonisolated struct EditorBridgeEvent: Decodable {
         let isComposing: Bool?
         let mode: EditorMode?
         let selectionText: String?
-        let formattingState: EditorFormattingState?
         let items: [EditorOutline.Heading]?
         let index: Int?
         let href: String?
         let resolvedHref: String?
         let openInNewTab: Bool?
         let target: EditorNodeTarget?
+        let level: Int?
         let language: String?
         let source: String?
         let rect: EditorViewportRect?

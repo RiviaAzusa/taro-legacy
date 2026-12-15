@@ -75,6 +75,11 @@ const EditorSelection = Extension.create({
           const { from, to, empty } = state.selection
           if (empty) {
             const { $head } = state.selection
+            if ($head.depth === 1 && $head.parent.type.name === 'heading') {
+              return DecorationSet.create(state.doc, [Decoration.node($head.before(), $head.after(), {
+                class: 'heading-caret',
+              })])
+            }
             const last = $head.nodeBefore
             if ($head.nodeAfter || !last || !['hardBreak', 'softBreak'].includes(last.type.name)) return null
             // Give the final visual line an inline box with the surrounding font metrics.

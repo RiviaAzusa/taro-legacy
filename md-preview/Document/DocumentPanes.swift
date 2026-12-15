@@ -189,14 +189,6 @@ final class DocumentPanes {
         editorViewController.setZoom(TextSizeSetting.currentZoom, persist: false)
     }
 
-    func installFormattingBar(_ bar: NSView) {
-        editorViewController.installFormattingBar(bar)
-    }
-
-    func removeFormattingBar() {
-        editorViewController.removeFormattingBar()
-    }
-
     func installFindOverlay(_ bar: NSView) {
         editorViewController.installFindOverlay(bar)
     }

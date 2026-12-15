@@ -18,8 +18,6 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
 
     private struct EditorHost {
         let container: NSView
-        let chrome: NSStackView
-        let formattingSlot: FormattingBarSlot
         let webView: NSView
         let emptyStatePage: NSView
     }
@@ -27,33 +25,12 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
     private func makeEditorHost() -> EditorHost {
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 640))
         let webView = NSView()
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(webView)
-
+        EditorOverlayLayout.installCanvas(webView, in: container)
         let emptyStatePage = NSView()
         emptyStatePage.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(emptyStatePage, positioned: .above, relativeTo: webView)
-
-        let chrome = NSStackView()
-        chrome.orientation = .vertical
-        chrome.alignment = .width
-        chrome.spacing = 0
-        chrome.translatesAutoresizingMaskIntoConstraints = false
-        let formattingSlot = FormattingBarSlot()
-        chrome.addArrangedSubview(formattingSlot)
-        container.addSubview(chrome)
-
         NSLayoutConstraint.activate([
-            chrome.topAnchor.constraint(equalTo: container.topAnchor),
-            chrome.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            chrome.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-
-            webView.topAnchor.constraint(equalTo: chrome.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-
-            emptyStatePage.topAnchor.constraint(equalTo: chrome.bottomAnchor),
+            emptyStatePage.topAnchor.constraint(equalTo: webView.topAnchor),
             emptyStatePage.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             emptyStatePage.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             emptyStatePage.bottomAnchor.constraint(equalTo: container.bottomAnchor),
@@ -61,8 +38,6 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
         container.layoutSubtreeIfNeeded()
         return EditorHost(
             container: container,
-            chrome: chrome,
-            formattingSlot: formattingSlot,
             webView: webView,
             emptyStatePage: emptyStatePage
         )
@@ -177,7 +152,7 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
         ))
     }
 
-    func testPinFindOverlayDoesNotMoveWebViewOrOccludeFormattingSlot() {
+    func testPinFindOverlayDoesNotMoveWebView() {
         let host = makeEditorHost()
         let baselineWebFrame = host.webView.frame
 
@@ -210,9 +185,6 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
         XCTAssertEqual(overlay.frame.height, FindBar.preferredHeight, accuracy: 0.5)
         XCTAssertEqual(overlay.frame.width, host.webView.frame.width, accuracy: 0.5)
         XCTAssertEqual(overlay.frame.maxY, host.webView.frame.maxY, accuracy: 0.5)
-        let slotRectInContainer = host.formattingSlot.convert(host.formattingSlot.bounds, to: host.container)
-        XCTAssertLessThanOrEqual(overlay.frame.maxY, slotRectInContainer.minY + 0.5)
-        XCTAssertFalse(overlay.frame.intersects(slotRectInContainer))
 
         // Z-order: overlay must sit above both webView and emptyStatePage.
         let subviews = host.container.subviews
@@ -221,13 +193,6 @@ final class FindBarOverlayAndFocusTests: XCTestCase {
         let overlayIndex = subviews.firstIndex(where: { $0 === overlay })!
         XCTAssertGreaterThan(overlayIndex, webIndex)
         XCTAssertGreaterThan(overlayIndex, emptyIndex)
-
-        // Toggle formatting bar while find overlay is visible: webView stays fixed.
-        let formattingBar = NSView()
-        host.formattingSlot.host(formattingBar)
-        host.container.layoutSubtreeIfNeeded()
-        XCTAssertEqual(host.webView.frame, baselineWebFrame)
-        XCTAssertEqual(overlay.frame.maxY, host.webView.frame.maxY, accuracy: 0.5)
 
         // Hide overlay: webView stays fixed.
         overlay.isHidden = true

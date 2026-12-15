@@ -10,6 +10,17 @@ import Cocoa
 
 @MainActor
 enum EditorOverlayLayout {
+    static func installCanvas(_ canvas: NSView, in container: NSView) {
+        canvas.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(canvas)
+        NSLayoutConstraint.activate([
+            canvas.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor),
+            canvas.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            canvas.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            canvas.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+    }
+
     /// Pins `overlay` along the top edge of `topAnchorView` above
     /// `referenceView` in `container`'s z-order. Toggling `overlay.isHidden`
     /// never resizes or shifts `topAnchorView`.

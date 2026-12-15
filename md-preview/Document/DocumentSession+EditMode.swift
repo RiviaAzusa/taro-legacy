@@ -23,14 +23,7 @@ extension DocumentSession {
 
     func updateEditorModeUI() {
         activeHost?.updateEditToolbarItem()
-        if canFormatMarkdown {
-            showEditAccessory()
-            if let state = panes.editorViewController.formatting {
-                updateFormattingSelection(heading: state.heading ?? 0, commands: state.commands)
-            }
-        } else {
-            dismissEditChrome()
-        }
+        if !canFormatMarkdown { linkPopover?.close() }
         if isSelected, shouldFocusEditor, canChangeEditorMode {
             shouldFocusEditor = false
             if !(documentWindow.firstResponder is NavigatorOutlineView) {

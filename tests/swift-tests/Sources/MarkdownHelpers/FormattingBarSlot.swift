@@ -1,1 +1,0 @@
-../../../../md-preview/Features/Editor/FormattingBarSlot.swift

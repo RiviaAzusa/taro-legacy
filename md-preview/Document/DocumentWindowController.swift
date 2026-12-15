@@ -146,7 +146,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         applyChromeTheme(refreshBackground: true)
         for session in sessions {
             session.panes.applyThemeColors()
-            session.editBar?.needsDisplay = true
             session.findBarOverlay?.needsDisplay = true
         }
     }
@@ -165,8 +164,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         if refreshBackground { applyWindowBackgroundTheme(to: documentWindow) }
         DocumentTitlebarTheme.apply(to: documentWindow, colors: ThemeColorsSetting.current)
         refresh()
-        (selected?.editBar as? DocumentSession.EditAccessoryContainerView)?.updateFullscreenBackground()
-        (selected?.findBarOverlay as? DocumentSession.EditAccessoryContainerView)?.updateFullscreenBackground()
+        selected?.findBarOverlay?.updateBackground()
         updateFullscreenToolbarTheme()
     }
 
@@ -233,6 +231,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         return false
     }
 
+    /// File > Save (⌘S): save pending edits in either mode without switching modes.
+    /// Intercepts the responder chain ahead of MarkdownDocument, whose
+    /// NSDocument save machinery stays disabled.
+    @IBAction func saveDocument(_ sender: Any?) {
+        guard canChangeEditorMode || selected?.hasPendingEditorChanges == true else {
+            NSSound.beep()
+            return
+        }
+        selected?.commitEdits()
+    }
+
     override func newWindowForTab(_ sender: Any?) {
         selected?.newDocumentTab(sender)
     }
@@ -258,5 +267,4 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         // Back to the themed chrome.
         applyChromeTheme()
     }
-
 }

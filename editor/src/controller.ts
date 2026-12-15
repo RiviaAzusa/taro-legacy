@@ -2,8 +2,7 @@ import { getMarkRange, type Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Step, StepResult } from '@tiptap/pm/transform'
-import { liftListItem } from '@tiptap/pm/schema-list'
-import { AllSelection, EditorState, TextSelection, type Selection } from '@tiptap/pm/state'
+import { TextSelection } from '@tiptap/pm/state'
 import type {
   BookmarkAction,
   CommandPayload,
@@ -16,7 +15,6 @@ import type {
   ExternalReloadResult,
   FindOptions,
   FindResult,
-  FormattingState,
   HeadingItem,
   LoadDocumentRequest,
   NativeEvent,
@@ -99,20 +97,7 @@ function sameModel(model: ModelSnapshot, baseline: ModelSnapshot | null): boolea
   return baseline !== null && model.frontmatter === baseline.frontmatter && model.body.eq(baseline.body)
 }
 
-const emptyFormattingState: FormattingState = {
-  bold: false,
-  italic: false,
-  strike: false,
-  inlineCode: false,
-  heading: null,
-  bulletList: false,
-  orderedList: false,
-  taskList: false,
-  blockquote: false,
-  codeBlock: false,
-  link: false,
-}
-
+const HEADING_MARKER_WIDTH = 32
 const ACTIVE_HEADING_TOP = 36
 const JUMP_GUARD_MS = 1200
 const JUMP_INTERRUPT_KEYS = new Set([' ', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'])
@@ -178,18 +163,6 @@ function githubAnchor(text: string, used: Map<string, number>): string {
   return anchor
 }
 
-function selectedListRange({ $from, $to }: Selection) {
-  return $from.blockRange($to, node => node.type.isInGroup('list'))
-}
-
-function selectedListName(selection: Selection): string | undefined {
-  if (selection instanceof AllSelection) {
-    const doc = selection.$from.doc
-    if (doc.childCount === 1 && doc.firstChild?.type.isInGroup('list')) return doc.firstChild.type.name
-  }
-  return selectedListRange(selection)?.parent.type.name
-}
-
 export class TaroEditorController implements TaroEditorBridge {
   private currentEditor: Editor
   private envelope: MarkdownEnvelope = parseMarkdownEnvelope('')
@@ -252,6 +225,7 @@ export class TaroEditorController implements TaroEditorBridge {
 
   private bindDOMEvents(): void {
     const signal = this.abortController.signal
+    this.elements.editor.style.setProperty('--heading-marker-width', HEADING_MARKER_WIDTH + 'px')
     for (const surface of [this.elements.editor, this.elements.source]) {
       surface.addEventListener('pointerdown', () => this.keepManualPosition(), { signal })
       for (const event of ['beforeinput', 'compositionstart', 'keydown']) {
@@ -306,6 +280,28 @@ export class TaroEditorController implements TaroEditorBridge {
     for (const eventName of ['beforeinput', 'input', 'keydown']) {
       this.elements.editor.addEventListener(eventName, recoverCompositionEnd, { signal })
     }
+    this.elements.editor.addEventListener('mousedown', event => {
+      const heading = event.target
+      if (this.mode !== 'wysiwyg' || event.button !== 0 || event.ctrlKey || !(heading instanceof HTMLElement)
+        || !heading.matches('.has-heading-margin .tiptap > :is(h1, h2, h3, h4, h5, h6)')) return
+      const { left, top } = heading.getBoundingClientRect()
+      if (event.clientX >= left) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (this.composing) return
+      const pos = this.currentEditor.view.posAtDOM(heading, 0) - 1
+      const width = HEADING_MARKER_WIDTH * this.zoomFactor
+      const height = parseFloat(getComputedStyle(heading).lineHeight) * this.zoomFactor
+      this.sendEvent({
+        type: 'headingClicked',
+        payload: {
+          docVersion: this.docVersion,
+          target: this.nodeTarget(pos, 'heading'),
+          level: Number(heading.tagName[1]),
+          rect: { x: left - width, y: top, width, height },
+        },
+      })
+    }, { capture: true, signal })
     this.elements.editor.addEventListener(requestCodeLanguage, event => {
       if (this.mode !== 'wysiwyg' || !(event instanceof CustomEvent) || !(event.target instanceof HTMLElement)) return
       const pos = event.detail as number
@@ -447,15 +443,18 @@ export class TaroEditorController implements TaroEditorBridge {
     }, { capture: true, signal })
     document.addEventListener('pointercancel', () => { this.pointerDownInCanvas = false }, { capture: true, signal })
     document.addEventListener('click', event => this.focusCanvasEnd(event), { signal })
-    const updateSourceLayout = () => {
+    const updateLayout = () => {
+      const editor = this.elements.editor
+      editor.classList.toggle('has-heading-margin', editor.getBoundingClientRect().left >= HEADING_MARKER_WIDTH * this.zoomFactor)
       this.sourceLayout.invalidate()
       this.sourceLineNumbers.schedule()
       this.scheduleActiveHeading()
     }
-    window.addEventListener('resize', updateSourceLayout, { signal })
-    document.fonts?.addEventListener('loadingdone', updateSourceLayout, { signal })
+    window.addEventListener('resize', updateLayout, { signal })
+    document.fonts?.addEventListener('loadingdone', updateLayout, { signal })
     if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateSourceLayout)
+      const observer = new ResizeObserver(updateLayout)
+      observer.observe(this.elements.editor)
       observer.observe(this.elements.source)
       signal.addEventListener('abort', () => observer.disconnect(), { once: true })
     }
@@ -875,31 +874,7 @@ export class TaroEditorController implements TaroEditorBridge {
       dirty: this.dirty,
       docVersion: this.docVersion,
       isComposing: this.composing || (this.mode !== 'source' && this.currentEditor.view.composing),
-      formattingState: this.formattingState(),
       selectionText: this.selectionText(),
-    }
-  }
-
-  private formattingState(): FormattingState {
-    if (this.mode === 'source') return { ...emptyFormattingState }
-    const editor = this.currentEditor
-    const list = selectedListName(editor.state.selection)
-    let heading: number | null = null
-    for (let level = 1; level <= 6; level += 1) {
-      if (editor.isActive('heading', { level })) heading = level
-    }
-    return {
-      bold: editor.isActive('bold'),
-      italic: editor.isActive('italic'),
-      strike: editor.isActive('strike'),
-      inlineCode: editor.isActive('code'),
-      heading,
-      bulletList: list === 'bulletList',
-      orderedList: list === 'orderedList',
-      taskList: list === 'taskList',
-      blockquote: editor.isActive('blockquote'),
-      codeBlock: editor.isActive('codeBlock'),
-      link: editor.isActive('link'),
     }
   }
 
@@ -920,7 +895,6 @@ export class TaroEditorController implements TaroEditorBridge {
         docVersion: this.docVersion,
         bookmark: this.captureSelectionBookmark(),
         selectionText: this.selectionText(),
-        formattingState: this.formattingState(),
       },
     })
   }
@@ -1682,6 +1656,15 @@ export class TaroEditorController implements TaroEditorBridge {
     const { pos } = target
     const node = this.nodeAt(pos)
     const { view } = this.currentEditor
+    if (action.kind === 'heading') {
+      const { level } = action
+      if (this.composing || node?.type.name !== 'heading' || view.state.doc.resolve(pos).depth !== 0 ||
+          !Number.isInteger(level) || level < 0 || level > 6) return false
+      if (node.attrs.level === level) return true
+      const type = level ? view.state.schema.nodes.heading : view.state.schema.nodes.paragraph
+      view.dispatch(closeHistory(view.state.tr.setNodeMarkup(pos, type, level ? { level } : null)))
+      return true
+    }
     if (action.kind === 'image') {
       return node?.type.name === 'image' && updateImageWidth(view, pos, action.width)
     }
@@ -1714,7 +1697,6 @@ export class TaroEditorController implements TaroEditorBridge {
     const auxiliaryInput = focused?.matches('input, textarea, select') && editor.view.dom.contains(focused)
     if (command === 'undo' || command === 'redo') return editor.commands[command]()
     if (auxiliaryInput) return false
-    if (command === 'clearList') return this.clearList()
     const chain = editor.chain().focus()
     switch (command) {
       case 'bold': return chain.toggleBold().run()
@@ -1786,32 +1768,6 @@ export class TaroEditorController implements TaroEditorBridge {
     }).run()
   }
 
-  private clearList(): boolean {
-    const editor = this.currentEditor
-    if (!selectedListName(editor.state.selection)) return false
-    return editor.chain().focus().command(({ tr }) => {
-      if (tr.selection instanceof AllSelection) {
-        tr.setSelection(TextSelection.between(tr.doc.resolve(1), tr.doc.resolve(tr.doc.content.size - 1)))
-      }
-      let range = selectedListRange(tr.selection)
-      let changed = false
-      while (range) {
-        const itemType = range.parent.firstChild?.type
-        if (!itemType) break
-        // Each lift maps positions from its own starting document. Replay its
-        // steps in the shared transaction so clearing is a single undo action.
-        const state = EditorState.create({ doc: tr.doc, selection: tr.selection })
-        if (!liftListItem(itemType)(state, lift => lift.steps.forEach(step => tr.step(step)))) break
-        changed = true
-        const next = selectedListRange(tr.selection)
-        if (!next || next.depth >= range.depth) break
-        range = next
-      }
-      if (changed) tr.scrollIntoView()
-      return changed
-    }).run()
-  }
-
   dropTarget(x: number, y: number) {
     if (this.mode === 'readonly' || this.composing) return null
     const bookmark = this.captureSelectionBookmark()
@@ -1831,17 +1787,33 @@ export class TaroEditorController implements TaroEditorBridge {
     return { bookmark, x: rect.left, y: rect.top, height: rect.bottom - rect.top }
   }
 
+  private linkRect({ from, to }: SelectionBookmark) {
+    const { view } = this.currentEditor
+    if (from === to) {
+      const { left, top, bottom } = view.coordsAtPos(from)
+      return { x: left, y: top, width: 0, height: bottom - top }
+    }
+    const start = view.domAtPos(from)
+    const end = view.domAtPos(to)
+    const selection = document.createRange()
+    selection.setStart(start.node, start.offset)
+    selection.setEnd(end.node, end.offset)
+    const visible = Array.from(selection.getClientRects()).find(r => r.bottom > 0 && r.top < innerHeight)
+    if (visible) return { x: visible.x, y: visible.y, width: visible.width, height: visible.height }
+  }
+
   captureLinkSelection(bookmark = this.captureSelectionBookmark()) {
     if (this.mode !== 'wysiwyg' || bookmark.mode !== this.mode || this.composing ||
         bookmark.docVersion !== this.docVersion || bookmark.contentRevision !== this.contentRevision) return null
     const { doc, schema } = this.currentEditor.state
     const link = schema.marks.link!
+    const rect = this.linkRect(bookmark)
     const range = getMarkRange(doc.resolve(bookmark.from), link)
     if (range && bookmark.to <= range.to) {
       const href = link.isInSet(doc.nodeAt(range.from)!.marks)?.attrs.href as string
-      return { bookmark: { ...bookmark, ...range }, text: doc.textBetween(range.from, range.to), href }
+      return { rect, bookmark: { ...bookmark, ...range }, text: doc.textBetween(range.from, range.to), href }
     }
-    return { bookmark, text: doc.textBetween(bookmark.from, bookmark.to, '\n') }
+    return { rect, bookmark, text: doc.textBetween(bookmark.from, bookmark.to, '\n') }
   }
 
   captureSelectionBookmark(): SelectionBookmark {
