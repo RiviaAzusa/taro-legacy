@@ -29,6 +29,8 @@ for (const zoom of [1, 0.9]) {
       const code = document.querySelector('.tiptap pre:not([hidden]) code')!
       return {
         ...result, column: rect('.tiptap').width, shapes,
+        overflowY: getComputedStyle(document.documentElement).overflowY,
+        gutter: getComputedStyle(document.documentElement).scrollbarGutter,
         tableRight: rect('table').right, columnRight: rect('.tiptap').right,
         codeOverflow: code.scrollWidth - code.clientWidth,
         bottom: rect('h4').bottom, folded: api.getFoldedHeadings(),
@@ -38,6 +40,8 @@ for (const zoom of [1, 0.9]) {
     expect(layout.folded).toEqual([])
     expect(layout.controls).toBe(false)
     expect(layout.width).toBe(820)
+    expect(layout.overflowY).toBe('hidden')
+    expect(layout.gutter).toBe('auto')
     expect(layout.headings.map(item => item.text)).toEqual(['Overview', 'Diagram', 'Last'])
     expect(layout.headings[0]!.top).toBeCloseTo(40 * zoom, 0)
     expect(layout.height - layout.bottom).toBeCloseTo(40 * zoom, -1)

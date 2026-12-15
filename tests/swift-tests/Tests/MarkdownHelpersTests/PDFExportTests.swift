@@ -144,6 +144,8 @@ final class PDFExportTests: XCTestCase {
         for word in ["Folded body", "复盘总结", "Col16", "LastLine", "Conclusion"] {
             XCTAssertTrue(text.contains(word), word)
         }
+        let lastColumn = try XCTUnwrap(pdf.findString("Col16", withOptions: []).first)
+        XCTAssertLessThanOrEqual(lastColumn.bounds(for: page).maxX, page.bounds(for: .mediaBox).maxX - 36)
         let root = try XCTUnwrap(pdf.outlineRoot)
         XCTAssertEqual(root.numberOfChildren, 2)
         let first = try XCTUnwrap(root.child(at: 0))

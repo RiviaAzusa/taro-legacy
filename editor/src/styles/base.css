@@ -798,6 +798,8 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
 .tiptap :is(.fold-chevron, .fold-pill):hover { color: var(--text); }
 
 :root[data-export="pdf"] {
+  scrollbar-gutter: auto;
+  overflow: hidden;
   &, body { background: var(--pdf-paper, white) !important; }
   .workspace {
     --editor-half-height: 0px;

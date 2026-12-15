@@ -40,8 +40,13 @@ export async function preparePDF() {
   document.querySelectorAll<SVGSVGElement>('.mermaid-preview > svg').forEach(fitDiagram)
   for (const wrapper of document.querySelectorAll<HTMLElement>('.tiptap .tableWrapper')) {
     const table = wrapper.querySelector('table')
-    if (table && table.scrollWidth > wrapper.clientWidth && wrapper.clientWidth) {
-      table.style.zoom = String(wrapper.clientWidth / table.scrollWidth)
+    const available = wrapper.getBoundingClientRect().width
+    const width = table?.getBoundingClientRect().width ?? 0
+    if (table && width > available && available) {
+      const scale = available / width
+      wrapper.style.height = (table.offsetHeight * scale) + 'px'
+      table.style.transformOrigin = 'top left'
+      table.style.transform = 'scale(' + scale + ')'
     }
   }
   await frame()
