@@ -1,3 +1,4 @@
+import { preparePDF } from './pdf.ts'
 import { getMarkRange, type Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model'
@@ -501,6 +502,8 @@ export class TaroEditorController implements TaroEditorBridge {
       window.scrollTo({ top: documentScrollRange(), behavior: 'instant' })
     }
   }
+
+  preparePDF = preparePDF
 
   getFoldedHeadings(): string[] {
     return foldedKeys(this.currentEditor.state)

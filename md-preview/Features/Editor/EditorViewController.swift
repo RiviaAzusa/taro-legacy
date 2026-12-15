@@ -34,6 +34,9 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     private var lastIssuedDocVersion = 0
     private(set) var docVersion = 0
     private(set) var hasLoadedDocument = false
+    var canExportPDF: Bool {
+        hasLoadedDocument && !canvas.isEmpty && !isComposing && pendingReloadVersion == nil
+    }
     var recoveryCopy: EditorRecoveryCopy? {
         EditorRecoveryCopy(lastReceivedDraft: documentContent.draftMarkdown, isEditorLoaded: hasLoadedDocument,
                            recoveryFailed: loadError != nil)

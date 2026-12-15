@@ -563,3 +563,10 @@
 "Hide Tab Bar" = "Hide Tab Bar";
 "Show Next Tab" = "Show Next Tab";
 "Show Previous Tab" = "Show Previous Tab";
+
+"Export as PDF…" = "Export as PDF…";
+"Light Paper" = "Light Paper";
+"Current Theme" = "Current Theme";
+"Page Scale" = "Page Scale";
+"Export PDF…" = "Export PDF…";
+"Could not export PDF" = "Could not export PDF";

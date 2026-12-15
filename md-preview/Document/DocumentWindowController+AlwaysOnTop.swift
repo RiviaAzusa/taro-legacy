@@ -52,6 +52,7 @@ extension DocumentWindowController {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(navigateBack(_:)) { return !backHistory.isEmpty }
         if menuItem.action == #selector(navigateForward(_:)) { return !forwardHistory.isEmpty }
+        if menuItem.action == #selector(exportPDF(_:)) { return canExportPDF }
         if menuItem.action == #selector(saveDocument(_:)) {
             return canChangeEditorMode || selected?.hasPendingEditorChanges == true
         }
