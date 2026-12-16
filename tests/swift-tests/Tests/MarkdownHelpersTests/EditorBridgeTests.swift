@@ -64,6 +64,17 @@ final class EditorBridgeTests: XCTestCase {
         XCTAssertEqual(MarkdownAssetResolution.fileURL(for: asset)?.path, "/tmp/A Folder/images/photo.png")
     }
 
+    func testFoldedHeadings() throws {
+        let keys = ["L2:Title#1"]
+        let request = EditorBridgeDocument(markdown: "", fileURL: nil, mode: .readonly, docVersion: 7,
+                                           foldedHeadings: keys)
+        XCTAssertEqual(request.arguments["foldedHeadings"] as? [String], keys)
+        let event = try decode(["type": "foldedHeadingsChanged", "payload": ["docVersion": 7, "keys": keys]])
+        XCTAssertEqual(event.payload.keys, keys)
+        XCTAssertTrue(event.applies(to: 7))
+        XCTAssertFalse(event.applies(to: 8))
+    }
+
     func testCodeWrapPayloadsKeepExplicitBooleanValuesAndDocumentVersion() throws {
         let overrides = ["96c46a5a#0": false]
         let request = EditorBridgeDocument(markdown: "Code", fileURL: nil, mode: .readonly, docVersion: 7,

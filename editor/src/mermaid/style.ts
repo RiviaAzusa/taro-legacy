@@ -51,7 +51,7 @@ export function themeVariables(colors: DiagramPalette) {
     pieStrokeColor: colors.line,
     pieOuterStrokeColor: colors.line,
     ...Object.fromEntries(colors.categories.map((color, index) => [`pie${index + 1}`, color])),
-    fontSize: '14px',
+    fontSize: '13px',
   }
 }
 
@@ -60,10 +60,10 @@ export function flowchartCSS(colors: DiagramPalette) {
   return `
     .cluster rect { fill:${colors.cluster}; stroke:${colors.clusterBorder}; stroke-width:1px; }
     .cluster-label text { fill:${colors.clusterText}; }
-    .node text { font-size:14px; font-weight:600; fill:${colors.text}; }
-    .edgeLabels text { font-size:13px; font-weight:600; fill:${colors.text}; }
-    .node tspan[font-weight="normal"], .edgeLabels tspan[font-weight="normal"] { font-weight:600; }
-    .node rect { rx:16px; ry:16px; }
+    .node text { font-size:13px; font-weight:500; fill:${colors.text}; }
+    .edgeLabels text { font-size:12px; font-weight:500; fill:${colors.text}; }
+    .node tspan[font-weight="normal"], .edgeLabels tspan[font-weight="normal"] { font-weight:500; }
+    .node rect { rx:10px; ry:10px; }
     .node :is(rect, path, polygon, circle, ellipse, .label-container) { stroke-width:1px; }
     .node .label-container > path[stroke="none"] { stroke:none; }
     .node .label-container > path[fill="none"] { fill:none; }

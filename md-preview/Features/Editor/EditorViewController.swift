@@ -206,12 +206,13 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
     private func loadPendingDocument() {
         guard needsDocumentLoad, let markdown = documentContent.diskMarkdown else { return }
         needsDocumentLoad = false
-        let overrides = viewStateFileURL.flatMap { ViewStateStore.shared.document(for: $0)?.codeWrapOverrides }
+        let savedView = viewStateFileURL.flatMap { ViewStateStore.shared.document(for: $0) }
         let request = EditorBridgeDocument(markdown: markdown, draftMarkdown: documentContent.draftMarkdown, fileURL: sourceURL,
                                            mode: mode, docVersion: docVersion,
                                            showSourceLineNumbers: SourceLineNumberSetting.current,
                                            defaultCodeWrap: SettingsModel.shared.wrapsCodeBlocksByDefault,
-                                           codeWrapOverrides: overrides)
+                                           codeWrapOverrides: savedView?.codeWrapOverrides,
+                                           foldedHeadings: savedView?.foldedHeadings)
         applyAppearance()
         call("""
         const editor = window.__taroEditor;
@@ -977,6 +978,9 @@ final class EditorViewController: NSViewController, WKNavigationDelegate, NSMenu
         case .mermaidEditClicked:
             guard mode == .wysiwyg, let target = event.nodeTarget(for: .mermaid), let source = payload.source else { return }
             showMermaidEditor(target: target, source: source)
+        case .foldedHeadingsChanged:
+            guard let file = viewStateFileURL, let keys = payload.keys else { return }
+            ViewStateStore.shared.updateDocument(for: file) { $0.foldedHeadings = keys }
         case .codeWrapChanged:
             guard let file = viewStateFileURL, let overrides = payload.overrides else { return }
             ViewStateStore.shared.updateDocument(for: file) { $0.codeWrapOverrides = overrides }
@@ -1193,6 +1197,7 @@ extension EditorViewController {
             case .addLink, .editLink, .insertLink:
                 window.selected?.showLinkEditor(at: bookmark.arguments)
             case .copyAsPlainText: ContextMenuPasteboard.copyText(snapshot.selectionText ?? "")
+            case .copy where snapshot.hit == .mermaid: ContextMenuPasteboard.copyText(snapshot.selectionText ?? "")
             case .copy, .cut:
                 guard let text = snapshot.markdown, !text.isEmpty else { return }
                 ContextMenuPasteboard.copyText(text)

@@ -24,6 +24,7 @@ final class ViewStateStoreTests: XCTestCase {
             $0.scrollY = 240
             $0.codeWrapOverrides = ["12345678#0": false]
             $0.collapsedHeadings = ["L1:Heading#0"]
+            $0.foldedHeadings = ["L2:B#1", "L1:A#0", "L2:B#1"]
         }
         store.setFolder("one", expanded: true, for: directory)
         store.setFolder("one/two", expanded: true, for: directory)
@@ -41,6 +42,7 @@ final class ViewStateStoreTests: XCTestCase {
         XCTAssertNil(migrated.document(for: file))
         XCTAssertEqual(migrated.document(for: moved)?.scrollY, 240)
         XCTAssertEqual(migrated.document(for: moved)?.codeWrapOverrides, ["12345678#0": false])
+        XCTAssertEqual(migrated.document(for: moved)?.foldedHeadings, ["L1:A#0", "L2:B#1"])
         XCTAssertEqual(migrated.document(for: moved)?.collapsedHeadings, ["L1:Heading#0"])
     }
 
@@ -55,6 +57,7 @@ final class ViewStateStoreTests: XCTestCase {
             $0.scrollY = 19
             $0.codeWrapOverrides = [:]
             $0.collapsedHeadings = []
+            $0.foldedHeadings = []
         }
         store.setFolder("folder", expanded: true, for: directory)
         store.setFolder("folder", expanded: false, for: directory)

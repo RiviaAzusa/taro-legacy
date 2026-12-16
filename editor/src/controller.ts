@@ -37,6 +37,7 @@ import { focusDocumentEnd, isVirtualEnd } from './end-of-document.ts'
 import { indentSource } from './tab-indent.ts'
 import { editTable } from './table-ux.ts'
 import { pasteContent } from './paste.ts'
+import { foldedKeys, revealPosition, setFolds } from './heading-fold.ts'
 import { clearFind, findPluginKey, findTextRanges, getFindResult, moveFind, nearestMatchIndex, setFind } from './find.ts'
 import { requestImageSize, updateImageWidth } from './image.ts'
 import { editorLanguage, editorStrings } from './language.ts'
@@ -443,8 +444,19 @@ export class TaroEditorController implements TaroEditorBridge {
     }, { capture: true, signal })
     document.addEventListener('pointercancel', () => { this.pointerDownInCanvas = false }, { capture: true, signal })
     document.addEventListener('click', event => this.focusCanvasEnd(event), { signal })
+    // Some WebKit versions include zoom twice in a child's line-height: 1lh.
+    const probe = document.createElement('div')
+    probe.style.cssText = 'position:absolute;visibility:hidden;zoom:2;line-height:20px'
+    const child = probe.appendChild(document.createElement('span'))
+    child.style.lineHeight = '1lh'
+    document.body.append(probe)
+    if (parseFloat(getComputedStyle(child).lineHeight) === 40) {
+      this.elements.editor.style.setProperty('--heading-lh-scale', 'var(--editor-zoom)')
+    }
+    probe.remove()
     const updateLayout = () => {
       const editor = this.elements.editor
+      editor.classList.toggle('has-fold-margin', editor.getBoundingClientRect().left >= 52 * this.zoomFactor)
       editor.classList.toggle('has-heading-margin', editor.getBoundingClientRect().left >= HEADING_MARKER_WIDTH * this.zoomFactor)
       this.sourceLayout.invalidate()
       this.sourceLineNumbers.schedule()
@@ -490,7 +502,16 @@ export class TaroEditorController implements TaroEditorBridge {
     }
   }
 
-  private recreateEditor(envelope: MarkdownEnvelope | null, editable: boolean): void {
+  getFoldedHeadings(): string[] {
+    return foldedKeys(this.currentEditor.state)
+  }
+
+  setFoldedHeadings(keys: string[]): void {
+    setFolds(this.currentEditor.view, keys)
+  }
+
+  private recreateEditor(envelope: MarkdownEnvelope | null, editable: boolean, folds = this.getFoldedHeadings()): void {
+    let previousKeys = folds
     this.headingRowsDirty = true
     this.lastActiveHeading = -2
     let ready = false
@@ -511,6 +532,13 @@ export class TaroEditorController implements TaroEditorBridge {
       },
       onTransaction: ({ state }, transaction) => {
         if (!ready) return
+        const keys = foldedKeys(state)
+        if (keys.length !== previousKeys.length || keys.some((key, i) => key !== previousKeys[i])) {
+          previousKeys = keys
+          this.headingRowsDirty = true
+          this.scheduleActiveHeading()
+          this.sendEvent({ type: 'foldedHeadingsChanged', payload: { docVersion: this.docVersion, keys } })
+        }
         const baseline = transaction.steps.find(step => step instanceof SourceBaselineStep)
         if (baseline) {
           const { envelope, source, model, markdown } = baseline.after
@@ -553,6 +581,8 @@ export class TaroEditorController implements TaroEditorBridge {
     previous.destroy()
     this.elements.editor.replaceChildren(...Array.from(staging.childNodes))
     this.markdownSource = markdownSource
+    if (folds.length) this.setFoldedHeadings(folds)
+    previousKeys = this.getFoldedHeadings()
     observedDoc = next.state.doc
     this.refreshCodeWrap()
     ready = true
@@ -760,10 +790,10 @@ export class TaroEditorController implements TaroEditorBridge {
     this.compositionSequence += 1
     this.composing = false
     try {
-      this.recreateEditor(this.envelope, this.mode === 'wysiwyg')
+      this.recreateEditor(this.envelope, this.mode === 'wysiwyg', request.foldedHeadings ?? [])
     } catch (error) {
       this.mode = 'source'
-      this.recreateEditor(null, false)
+      this.recreateEditor(null, false, [])
       this.cleanModelSnapshot = this.modelSnapshot()
       this.savedModelSnapshot = null
       this.elements.source.value = markdown
@@ -818,6 +848,7 @@ export class TaroEditorController implements TaroEditorBridge {
       docVersion: request.docVersion,
       mode: this.mode,
       defaultCodeWrap: this.defaultCodeWrap,
+      foldedHeadings: this.getFoldedHeadings(),
       codeWrapOverrides: Object.fromEntries(this.codeWrapOverrides),
     })
     if (focused && this.mode === 'wysiwyg') this.currentEditor.view.dom.focus({ preventScroll: true })
@@ -1386,7 +1417,7 @@ export class TaroEditorController implements TaroEditorBridge {
     this.currentEditor.state.doc.descendants((node, position) => {
       if (node.type.name !== 'heading') return
       const element = this.currentEditor.view.nodeDOM(position)
-      if (element instanceof HTMLElement) rows.push({ index, element })
+      if (element instanceof HTMLElement && !element.closest('.taro-heading-folded-content')) rows.push({ index, element })
       index += 1
     })
     this.headingRows = rows
@@ -1424,6 +1455,7 @@ export class TaroEditorController implements TaroEditorBridge {
     }
     const entry = this.headingEntries()[index]
     if (!entry) return false
+    revealPosition(this.currentEditor.view, entry.position)
     const dom = this.currentEditor.view.nodeDOM(entry.position)
     if (!(dom instanceof HTMLElement)) return false
     if (behavior !== 'instant') this.recordDeparture()

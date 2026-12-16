@@ -41,6 +41,7 @@ export interface LoadDocumentRequest {
   draftMarkdown?: string
   showSourceLineNumbers?: boolean
   defaultCodeWrap?: boolean
+  foldedHeadings?: string[]
   codeWrapOverrides?: Record<string, boolean>
   baseUrl?: string
   mode?: EditorMode
@@ -180,6 +181,8 @@ export interface TaroEditorBridge {
   setLanguage(language: string): void
   setZoom(factor: number): void
   setSourceLineNumbers(visible: boolean): void
+  getFoldedHeadings(): string[]
+  setFoldedHeadings(keys: string[]): void
   setDefaultCodeWrap(enabled: boolean): void
   getOutline(): Outline
   getSectionMarkdown(index: number): string | null
@@ -253,6 +256,7 @@ export interface NativeEventPayloads {
     source: string
     rect?: ViewportRect
   }
+  foldedHeadingsChanged: { docVersion: number; keys: string[] }
   codeWrapChanged: { docVersion: number; overrides: Record<string, boolean> }
   copyCode: { docVersion: number; text: string }
   copyImage: { docVersion: number; png: string }

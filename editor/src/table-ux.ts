@@ -118,11 +118,11 @@ function leaveTable(view: EditorView, direction: -1 | 1): boolean {
   const boundary = state.doc.resolve(edge)
   const sibling = direction === 1 ? boundary.nodeAfter : boundary.nodeBefore
   if (sibling) {
-    const next = Selection.findFrom(boundary, direction, true)
-    if (next && Math.abs(next.from - edge) < sibling.nodeSize) {
-      view.dispatch(state.tr.setSelection(next).scrollIntoView())
-      return true
-    }
+    const text = Selection.findFrom(boundary, direction, true)
+    const next = text && Math.abs(text.from - edge) < sibling.nodeSize
+      ? text : Selection.findFrom(boundary, direction)
+    if (next) view.dispatch(state.tr.setSelection(next).scrollIntoView())
+    return true
   }
   if (direction === 1 && edge === state.doc.content.size) {
     focusDocumentEnd(view)

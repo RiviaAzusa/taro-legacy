@@ -48,7 +48,14 @@ export function menuContext(editor: Editor, source: HTMLTextAreaElement, bookmar
         wrapping: block.hasAttribute('data-code-wrap'), target: { ...target, kind: 'codeBlock' } }
     }
     const fence = block.matches('.mermaid-block') && mermaidFence(node?.attrs.raw)
-    if (fence) return { ...context, hit: 'mermaid', text: fence.source, target: { ...target, kind: 'mermaid' } }
+    if (fence) {
+      const preview = block.querySelector('.mermaid-preview')
+      const selection = window.getSelection()
+      if (mode === 'readonly' && selection && preview?.contains(selection.anchorNode) && preview.contains(selection.focusNode)) {
+        context.selectionText = selection.toString()
+      }
+      return { ...context, hit: 'mermaid', text: fence.source, target: { ...target, kind: 'mermaid' } }
+    }
   }
 
   if (cell && view.dom.contains(cell) && mode === 'wysiwyg' && bookmark.from === bookmark.to) {

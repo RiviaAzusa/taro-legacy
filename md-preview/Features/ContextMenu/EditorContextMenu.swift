@@ -101,6 +101,7 @@ extension ContextMenuBlueprint {
             ])
         case .mermaid:
             return Self(sections: [
+                context.hasSelection ? [.copy] : [],
                 [Item(id: .copyMermaidAsImage, titleKey: "Copy as Image"), Item(id: .copyMermaidSource, titleKey: "Copy Source")] +
                     (rich ? [Item(id: .editMermaid, titleKey: "Edit Mermaid…")] : []),
                 rich ? [Item(id: .deleteMermaid, titleKey: "Delete Diagram")] : []

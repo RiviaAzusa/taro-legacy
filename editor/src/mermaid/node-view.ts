@@ -1,3 +1,4 @@
+import { NodeSelection } from '@tiptap/pm/state'
 import type { NodeViewRendererProps } from '@tiptap/core'
 import type { NodeView } from '@tiptap/pm/view'
 import { bindCopyAction, blockAction } from '../block-actions.ts'
@@ -100,6 +101,7 @@ export function mermaidNodeView(
     event.preventDefault()
     requestEdit()
   })
+  preview.addEventListener('dragstart', event => event.preventDefault())
   preview.addEventListener('click', event => {
     if (!(event.target as Element).closest('a')) return
     event.preventDefault()
@@ -139,8 +141,25 @@ export function mermaidNodeView(
       queueRender()
       return true
     },
-    stopEvent: event => actions.contains(event.target as Node),
-    ignoreMutation: mutation => mutation.type !== 'selection',
+    stopEvent(event) {
+      if (actions.contains(event.target as Node)) return true
+      if (!preview.contains(event.target as Node)) return false
+      if (!editor.isEditable) return true
+      if (event instanceof MouseEvent && event.type === 'mousedown' && event.button === 0 &&
+          !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const pos = getPos()
+        if (pos === undefined || editor.view.composing) return false
+        event.preventDefault()
+        const { state, view } = editor
+        if (!(state.selection instanceof NodeSelection && state.selection.from === pos)) {
+          view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, pos)))
+        }
+        if (!view.hasFocus()) view.focus()
+        return true
+      }
+      return false
+    },
+    ignoreMutation: mutation => mutation.type !== 'selection' || !editor.isEditable || preview.contains(mutation.target),
     destroy() {
       destroyed = true
       render?.abort()
