@@ -1,6 +1,10 @@
 import AppKit
 
-final class DocumentTabBar: NSView {
+class TabBarNonMovingView: NSView {
+    override var mouseDownCanMoveWindow: Bool { false }
+}
+
+final class DocumentTabBar: TabBarNonMovingView {
     struct Item: Equatable {
         let id: DocumentTab
         let title: String
@@ -25,16 +29,9 @@ final class DocumentTabBar: NSView {
     private var items: [Item] = []
     private var selected: DocumentTab?
     private var revealSelection = false
-    private var highlight: NSView?
     var canDetach = true
 
     func updateTheme() {
-        if #available(macOS 26.0, *), let glass = highlight as? NSGlassEffectView {
-            let scheme: ThemeColorScheme = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
-            let colors = ThemeColorsSetting.current
-            glass.tintColor = colors.hasWindowBackgroundOverride(for: scheme)
-                ? DocumentTabBarTheme.capsuleTint(colors: colors, scheme: scheme) : nil
-        }
         buttons.forEach { $0.needsDisplay = true }
     }
 
@@ -48,7 +45,7 @@ final class DocumentTabBar: NSView {
         autoresizingMask = [.width]
         for scroll in [pins, regular] {
             scroll.drawsBackground = false
-            scroll.documentView = NSView()
+            scroll.documentView = TabBarNonMovingView()
             scroll.horizontalScrollElasticity = .none
             addSubview(scroll)
         }
@@ -96,12 +93,6 @@ final class DocumentTabBar: NSView {
             return button
         }
         old.values.forEach { $0.removeFromSuperview() }
-        if #available(macOS 26.0, *), highlight == nil {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 14
-            highlight = glass
-        }
-        highlight?.isHidden = !buttons.contains { $0.selected }
         updateTheme()
         needsLayout = true
     }
@@ -126,10 +117,10 @@ final class DocumentTabBar: NSView {
         (id.isPinned ? pins : regular).documentView!
     }
 
-    private func lift(_ view: NSView, into host: NSView, below sibling: NSView? = nil) {
+    private func lift(_ view: NSView, into host: NSView) {
         guard view.superview !== host else { return }
         let frame = view.convert(view.bounds, to: host)
-        host.addSubview(view, positioned: sibling == nil ? .above : .below, relativeTo: sibling)
+        host.addSubview(view, positioned: .above, relativeTo: nil)
         view.frame = frame
     }
 
@@ -182,7 +173,6 @@ final class DocumentTabBar: NSView {
         button.previewPinned = nil
         let host = host(for: button.item.id)
         lift(button, into: host)
-        if button.selected, let highlight { lift(highlight, into: host, below: button) }
         button.needsDisplay = true
         needsLayout = true
     }
@@ -248,10 +238,6 @@ final class DocumentTabBar: NSView {
                 let floating = button === drag?.button
                 let frame = floating ? floatingFrame : NSRect(x: x + 2, y: 4, width: stride - 4, height: 28)
                 position(button, at: frame, floating: floating)
-                if button.selected, let highlight, let host = button.superview {
-                    lift(highlight, into: host, below: button)
-                    position(highlight, at: frame, floating: floating)
-                }
                 if button.selected && revealSelection && drag == nil { button.superview?.scrollToVisible(frame) }
             }
         }
@@ -311,7 +297,7 @@ final class DocumentTabBar: NSView {
     }
 }
 
-final class TabButton: NSView {
+final class TabButton: TabBarNonMovingView {
     var item: DocumentTabBar.Item
     var previewPinned: Bool?
     private weak var bar: DocumentTabBar?
@@ -386,7 +372,7 @@ final class TabButton: NSView {
             shape.fill()
             NSColor.labelColor.withAlphaComponent(0.14).setStroke()
             shape.stroke()
-        } else if #unavailable(macOS 26.0), selected {
+        } else if selected {
             let scheme: ThemeColorScheme = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
             DocumentTabBarTheme.capsuleTint(colors: .current, scheme: scheme).setFill()
             shape.fill()
