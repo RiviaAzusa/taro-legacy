@@ -14,10 +14,15 @@ final class ProjectNavigatorView: NSView {
     var onRequestRoot: ((URL) -> Void)?
 
     private let scrollView = NSScrollView()
-    private let outlineView = NavigatorOutlineView()
+    let outlineView = NavigatorOutlineView()
+    private var dragSources: [FileNode] = []
+    private var springFolder: FileNode?
+    private var springTimer: Timer?
+    private var movedParents: Set<String> = []
+    private var movingChildren: [FileNode: [FileNode]] = [:]
     private let clearFilterButton = NSButton()
     private var preview: NavigatorPreviewPanel?
-    private let filterBar = ProjectNavigatorFilterBar()
+    let filterBar = ProjectNavigatorFilterBar()
     /// The root folder above the tree. Its menu switches to a favorite or
     /// a recent folder.
     private let folderPopUp = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -100,11 +105,12 @@ final class ProjectNavigatorView: NSView {
 
         outlineView.style = .sourceList
         outlineView.headerView = nil
-        outlineView.allowsMultipleSelection = false
+        outlineView.allowsMultipleSelection = true
         outlineView.allowsEmptySelection = true
         outlineView.dataSource = self
         outlineView.delegate = self
-        outlineView.setDraggingSourceOperationMask(.link, forLocal: true)
+        outlineView.setDraggingSourceOperationMask([.move, .link], forLocal: true)
+        outlineView.registerForDraggedTypes([.fileURL])
         outlineView.setDraggingSourceOperationMask([], forLocal: false)
         outlineView.target = self
         outlineView.action = #selector(rowClicked)
@@ -306,6 +312,9 @@ final class ProjectNavigatorView: NSView {
     @objc private func resetFilter() { filterBar.clearFilter() }
 
     func setRoot(_ url: URL?) {
+        movingChildren.removeAll()
+        movedParents.removeAll()
+        springLoad(nil)
         dismissPreview()
         if rootNode?.url != url?.standardizedFileURL { filterBar.clearFilter() }
         clearFilterButton.isHidden = true
@@ -431,6 +440,7 @@ final class ProjectNavigatorView: NSView {
     }
 
     private func childrenShown(of node: FileNode) -> [FileNode] {
+        if let moving = movingChildren[node] { return moving }
         guard node === rootNode else { return filteredChildren(of: node) }
         if let mergedRootChildren { return mergedRootChildren }
         let disk = filteredChildren(of: node)
@@ -782,8 +792,17 @@ final class ProjectNavigatorView: NSView {
             folderChangedWhileRenaming = true
             return
         }
+        if let directory = changedDirectory, movedParents.remove(directory.standardizedFileURL.path) != nil,
+           let node = rootNode?.loadedNode(atPath: directory.standardizedFileURL.path) {
+            let disk = FileNode(url: directory, isDirectory: true).children()
+            let rows = childrenShown(of: node).filter { $0.placeholderID == nil }
+            if disk.elementsEqual(rows, by: { $0.displayName == $1.displayName && $0.isDirectory == $1.isDirectory }) {
+                return
+            }
+        }
         let selectedURL = currentlySelectedURL()
-        if !refreshChildren(of: changedDirectory) { refreshTree() }
+        mergedRootChildren = nil
+        if !movingChildren.isEmpty || !refreshChildren(of: changedDirectory) { refreshTree() }
         restoreSelection(afterReload: selectedURL)
         // The file index is shared with Search for Document; drop its walk so
         // both see the change.
@@ -814,6 +833,7 @@ final class ProjectNavigatorView: NSView {
     /// Reloads the outline from disk while preserving expansion state.
     /// Selection is left to the caller.
     private func refreshTree() {
+        movingChildren.removeAll()
         let expandedURLs = NavigatorOutlineRefresh.expandedURLs(in: outlineView)
         if let rootNode { invalidateCaches(rootNode) }
         visibleChildren.removeAll()
@@ -945,6 +965,7 @@ final class ProjectNavigatorView: NSView {
     }
 
     @objc private func rowClicked() {
+        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return }
         let row = outlineView.clickedRow
         let node = row >= 0 ? outlineView.item(atRow: row) as? FileNode : nil
         let openInNewTab = node.map {
@@ -1458,9 +1479,194 @@ extension ProjectNavigatorView {
 extension ProjectNavigatorView: NSOutlineViewDataSource {
 
     func outlineView(_ outlineView: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        guard let node = item as? FileNode, !node.isDirectory, node.placeholderID == nil,
-              MarkdownLinkTarget.isMarkdownDocument(node.url) else { return nil }
+        guard let node = item as? FileNode, node.placeholderID == nil else { return nil }
         return node.url as NSURL
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     willBeginAt screenPoint: NSPoint, forItems draggedItems: [Any]) {
+        dragSources = draggedItems.compactMap { $0 as? FileNode }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, draggingSession session: NSDraggingSession,
+                     endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        dragSources = []
+        springLoad(nil)
+    }
+
+    private func springLoad(_ folder: FileNode?) {
+        guard springFolder !== folder else { return }
+        springTimer?.invalidate()
+        springTimer = nil
+        springFolder = folder
+        guard let folder, !outlineView.isItemExpanded(folder), outlineView.isExpandable(folder) else { return }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.45
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            MainActor.assumeIsolated {
+                guard let folder = self.springFolder, let window = self.window else { self.springLoad(nil); return }
+                let outline = self.outlineView
+                let point = outline.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                guard !self.isFiltering, outline.visibleRect.contains(point),
+                      outline.row(at: point) == outline.row(forItem: folder) else {
+                    self.springLoad(nil)
+                    return
+                }
+                guard ProcessInfo.processInfo.systemUptime >= deadline else { return }
+                self.springLoad(nil)
+                outline.animator().expandItem(folder)
+            }
+        }
+        springTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func dropTarget(for item: FileNode?) -> FileNode? {
+        guard item?.placeholderID == nil else { return nil }
+        guard let item else { return rootNode }
+        if item.isDirectory { return item }
+        return (outlineView.parent(forItem: item) as? FileNode) ?? rootNode
+    }
+
+    func movable(_ sources: [FileNode], into folder: FileNode) -> [FileNode] {
+        guard let rootNode, !isFiltering, renameSession == nil, folder.isDirectory,
+              folder.placeholderID == nil, sources.allSatisfy({ $0.placeholderID == nil }) else { return [] }
+        let root = rootNode.url.resolvingSymlinksInPath()
+        let target = folder.url.resolvingSymlinksInPath()
+        guard target.isDescendantOrSame(of: root),
+              (try? target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return [] }
+        let top = sources.filter { node in
+            !sources.contains { $0 !== node && $0.isDirectory && node.url.isDescendantOrSame(of: $0.url) }
+        }
+        for node in top {
+            let url = node.url.resolvingSymlinksInPath()
+            guard url.path != root.path, url.isDescendantOrSame(of: root),
+                  url.deletingLastPathComponent().path != target.path,
+                  !target.isDescendantOrSame(of: url),
+                  (try? node.url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return [] }
+        }
+        return top
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo,
+                     proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
+        guard info.draggingSource as? NSOutlineView === self.outlineView,
+              let folder = dropTarget(for: item as? FileNode), !movable(dragSources, into: folder).isEmpty else {
+            springLoad(nil)
+            return []
+        }
+        springLoad(folder === rootNode ? nil : folder)
+        outlineView.setDropItem(folder === rootNode ? nil : folder, dropChildIndex: NSOutlineViewDropOnItemIndex)
+        return .move
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo,
+                     item: Any?, childIndex index: Int) -> Bool {
+        springLoad(nil)
+        guard info.draggingSource as? NSOutlineView === self.outlineView,
+              let folder = dropTarget(for: item as? FileNode) else { return false }
+        return moveNodes(dragSources, into: folder)
+    }
+
+    @discardableResult
+    func moveNodes(_ nodes: [FileNode], into folder: FileNode) -> Bool {
+        let sources = movable(nodes, into: folder)
+        guard !sources.isEmpty, let rootNode else { return false }
+        var names = Set<String>()
+        let moves = sources.map { node in
+            (node, folder.url.appendingPathComponent(node.displayName, isDirectory: node.isDirectory))
+        }
+        for (node, destination) in moves {
+            guard names.insert(node.displayName).inserted,
+                  !FileManager.default.fileExists(atPath: destination.path) else {
+                showError(CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path]))
+                return false
+            }
+        }
+        // A grant may retry the operation. Keep the completed prefix so a
+        // later permission failure cannot replay a successful move.
+        var completed = 0
+        func finish() {
+            guard completed > 0 else { return }
+            Task { await ProjectFileIndex.shared.invalidate(root: rootNode.url) }
+            guard self.rootNode === rootNode else { return }
+            let (source, destination) = moves[completed - 1]
+            if moves.count == 1 {
+                self.animateMove(source, into: folder, destination: destination)
+            } else {
+                self.refreshTree()
+                self.reveal(destination)
+            }
+        }
+        FolderWriteAccess.withAccess(to: folder.url, presenting: window, grantRoot: rootNode.url) {
+            for (source, destination) in moves.dropFirst(completed) {
+                let parent = source.url.deletingLastPathComponent()
+                try FolderWriteAccess.withScopedAccess(to: parent) {
+                    guard self.rootNode === rootNode, !self.movable([source], into: folder).isEmpty else {
+                        throw CocoaError(.userCancelled)
+                    }
+                    guard !FileManager.default.fileExists(atPath: destination.path) else {
+                        throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                    try DocumentFolderRename.move(from: source.url, to: destination, sessions: DocumentSession.all,
+                                                  fileURL: \.currentFileURL) { owner, original, url in
+                        owner.handleRename(to: url, originalURL: original)
+                    }
+                }
+                completed += 1
+                self.movedParents.formUnion([parent.standardizedFileURL.path, folder.url.standardizedFileURL.path])
+            }
+        } then: {
+            finish()
+        } cancel: {
+            finish()
+        }
+        return true
+    }
+
+    private func animateMove(_ source: FileNode, into folder: FileNode, destination: URL) {
+        guard outlineView.row(forItem: source) >= 0 else {
+            refreshTree()
+            reveal(destination)
+            return
+        }
+        let oldParent = outlineView.parent(forItem: source) as? FileNode
+        let newParent = folder === rootNode ? nil : folder
+        let oldIndex = outlineView.childIndex(forItem: source)
+        guard let rootNode, oldIndex >= 0,
+              newParent == nil || outlineView.isItemExpanded(folder),
+              !outlineView.isItemExpanded(source), !isFiltering else {
+            refreshTree()
+            reveal(destination)
+            return
+        }
+        let old = oldParent ?? rootNode
+        var before = childrenShown(of: old)
+        var after = childrenShown(of: folder)
+        guard before.indices.contains(oldIndex), before[oldIndex] === source,
+              !after.contains(where: { $0.url == destination }) else {
+            refreshTree()
+            reveal(destination)
+            return
+        }
+        let index = after.firstIndex { FileNode.orderedBefore(source, $0) } ?? after.count
+        before.remove(at: oldIndex)
+        after.insert(source, at: index)
+        // AppKit tracks the row by identity until the animation finishes.
+        movingChildren = [old: before, folder: after]
+        let finish: @MainActor () -> Void = { [weak self] in
+            guard let self, self.rootNode === rootNode, self.movingChildren[old] != nil else { return }
+            self.refreshTree()
+            self.reveal(destination)
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            outlineView.beginUpdates()
+            outlineView.moveItem(at: oldIndex, inParent: oldParent, to: index, inParent: newParent)
+            outlineView.endUpdates()
+        } completionHandler: {
+            MainActor.assumeIsolated { finish() }
+        }
     }
 
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
@@ -1530,6 +1736,7 @@ extension ProjectNavigatorView: NSOutlineViewDelegate {
     /// selectable — they have no navigation side effect.
     func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool {
         guard let node = item as? FileNode else { return false }
+        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return node.placeholderID == nil }
         return ProjectNavigatorSelectionPolicy.shouldSelectItem(
             eventType: NSApp.currentEvent?.type,
             isDirectory: node.isDirectory,

@@ -10,7 +10,7 @@ extension DocumentWindowController {
     func configureTabs() {
         bar.create = { [weak self] in self?.selected?.newDocumentTab(nil) }
         bar.select = { [weak self] in self?.select($0) }
-        bar.move = { [weak self] in self?.move($0, to: $1) }
+        bar.commitDrag = { [weak self] in self?.move($0, to: $1) }
         bar.perform = { [weak self] in self?.perform($1, on: $0) }
         NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PinnedTabsStore.changed, object: nil)
     }
@@ -95,14 +95,56 @@ extension DocumentWindowController {
         select(order[(index + offset + order.count) % order.count])
     }
 
-    private func move(_ id: DocumentTab, to target: DocumentTab) {
-        if case .pinned(let path) = id, case .pinned(let other) = target {
-            store.move(path, to: other)
-        } else if !id.isPinned, !target.isPinned,
-                  let from = members.firstIndex(where: { $0.session?.tabID == id }),
-                  let to = members.firstIndex(where: { $0.session?.tabID == target }) {
-            members.insert(members.remove(at: from), at: to)
-            refresh()
+    private func move(_ id: DocumentTab, to destination: DocumentTabBar.Destination) {
+        guard tabs.contains(id) else { return }
+        let local = sessions.first { $0.tabID == id }
+        switch destination {
+        case .pinned(let index):
+            if case .pinned(let path) = id {
+                store.pin(URL(fileURLWithPath: path), at: index)
+            } else if let url = local?.currentFileURL {
+                store.pin(url, at: index)
+            }
+        case .regular(let index):
+            if let local {
+                placeRegular(local, at: index)
+                if local.tabID.isPinned, let url = local.currentFileURL { store.remove(url) }
+                refresh()
+            } else if case .pinned(let path) = id {
+                let url = URL(fileURLWithPath: path)
+                store.unpin(url) { ready in openForUnpin(url, at: index, ready: ready) }
+            }
+        }
+    }
+
+    private func placeRegular(_ session: DocumentSession, at index: Int) {
+        guard let from = members.firstIndex(where: { $0.session === session }) else { return }
+        let member = members.remove(at: from)
+        let slots = members.indices.filter { members[$0].session?.tabID.isPinned == false }
+        members.insert(member, at: slots.dropFirst(index).first ?? members.endIndex)
+    }
+
+    private func openForUnpin(_ url: URL, at index: Int, ready: @escaping @MainActor () -> Void) {
+        if let existing = DocumentSession.openController(for: url) {
+            existing.focusTab()
+            return
+        }
+        guard let documents = NSDocumentController.shared as? MarkdownDocumentController else { return }
+        let placements = documents.openPlacements
+        let request = placements.enqueue(url: url, strategy: .newTab, host: documentWindow)
+        documents.openDocument(withContentsOf: url, display: true) { [weak self] document, alreadyOpen, error in
+            defer { placements.finish(request) }
+            guard let self else { return }
+            if let error {
+                NSAlert(error: error).beginSheetModal(for: self.documentWindow)
+                return
+            }
+            guard let document = document as? MarkdownDocument else { return }
+            if document.session == nil || alreadyOpen { document.showWindows() }
+            guard let session = document.session, session.host === self, sessions.contains(where: { $0 === session }),
+                  session.tabID == .pinned(url.persistedPath) else { return }
+            self.placeRegular(session, at: index)
+            ready()
         }
     }
 
