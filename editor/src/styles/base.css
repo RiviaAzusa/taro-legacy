@@ -796,3 +796,29 @@ sup.raw-source-inline { padding-inline: 0.12em; font-size: 0.75em; line-height: 
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .tiptap :is(.fold-chevron, .fold-pill):hover { color: var(--text); }
+
+:root[data-export="pdf"] {
+  scrollbar-gutter: auto;
+  overflow: hidden;
+  &, body { background: var(--pdf-paper, white) !important; }
+  .workspace {
+    --editor-half-height: 0px;
+    padding-block: 40px;
+    max-width: none;
+  }
+  .tiptap { padding-bottom: 0; }
+  .tiptap :is(h1, h2, h3, h4, h5, h6, p) { transform: none !important; }
+  :is(.block-actions, .fold-chevron, .fold-pill, .ProseMirror-gapcursor, .taro-end-caret,
+      .image-resize-handle, .pdf-source .mermaid-preview, .pdf-source .mermaid-error) {
+    display: none !important;
+  }
+  .pdf-source .raw-source-block { display: block !important; }
+  .mermaid-preview, .tableWrapper { overflow: visible !important; }
+  .mermaid-preview svg { max-width: 100% !important; height: auto !important; }
+  .tiptap pre, .tiptap pre code {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+    overflow: visible;
+  }
+  .tiptap :is(th, td) { overflow-wrap: anywhere; }
+}

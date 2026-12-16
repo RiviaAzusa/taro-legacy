@@ -13,7 +13,6 @@ extension NSToolbarItem.Identifier {
     static let openWith = NSToolbarItem.Identifier("OpenWith")
     static let openInLLM = NSToolbarItem.Identifier("OpenInLLM")
     static let inspector = NSToolbarItem.Identifier("Inspector")
-    static let share = NSToolbarItem.Identifier("Share")
     static let search = NSToolbarItem.Identifier("Search")
     static let searchForDocument = NSToolbarItem.Identifier("SearchForDocument")
     static let sidebarMode = NSToolbarItem.Identifier("SidebarMode")
@@ -55,8 +54,8 @@ extension DocumentWindowController {
             .space,
             .themesAndSettings,
             .space,
-            .inspector,
-            .share,
+            .inspector
+        ] + PDFToolbar.actions + [
             .editDocument,
             .search
         ]
@@ -93,8 +92,8 @@ extension DocumentWindowController {
             .openActions,
             .openWith,
             .editDocument,
-            .inspector,
-            .share,
+            .inspector
+        ] + PDFToolbar.actions + [
             .search,
             .searchForDocument,
             .copyMarkdown,
@@ -111,8 +110,7 @@ extension DocumentWindowController {
     /// Restore shared preferences into this window's independent toolbar.
     /// Keep a complete item order alongside AppKit's opaque configuration.
     func restoreToolbarItemOrder(_ toolbar: NSToolbar) {
-        let key = "MainToolbar.expandedItemIdentifiers"
-        if let saved = UserDefaults.standard.stringArray(forKey: key) {
+        if let saved = PDFToolbar.restoredOrder() {
             let allowed = Set(toolbarAllowedItemIdentifiers(toolbar))
             toolbar.itemIdentifiers = saved.map { NSToolbarItem.Identifier($0) }.filter { allowed.contains($0) }
         }
@@ -186,6 +184,7 @@ extension DocumentWindowController {
         case .editDocument: return makeEditItem(willBeInsertedIntoToolbar: flag)
         case .inspector: return makeInspectorItem(willBeInsertedIntoToolbar: flag)
         case .alwaysOnTop: return makeAlwaysOnTopItem(willBeInsertedIntoToolbar: flag)
+        case .exportPDF: return makeExportPDFItem()
         case .share: return makeShareItem()
         case .search: return makeSearchItem()
         case .searchForDocument: return makeSearchForDocumentItem()
@@ -493,6 +492,11 @@ extension DocumentWindowController {
     /// However the popover went away — Escape, an outside click, the toolbar
     /// button again, or Customize — the key monitor goes with it.
     func popoverDidClose(_ notification: Notification) {
+        if let popover = notification.object as? NSPopover, popover === exportPopover {
+            exportEscapeMonitor.stop()
+            exportPopover = nil
+            return
+        }
         themesPopoverEscapeMonitor.stop()
         // Dropped rather than kept for reuse: holding it retains the hosting
         // controller and the whole card gallery for the window's lifetime,

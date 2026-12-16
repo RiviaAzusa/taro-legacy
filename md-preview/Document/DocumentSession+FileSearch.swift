@@ -83,10 +83,8 @@ extension DocumentWindowController {
         return item
     }
 
-    /// Recent files are available even without a mounted project.
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        guard item.action == #selector(searchForDocument(_:)) else { return true }
-        return true
+        item.itemIdentifier != .exportPDF || canExportPDF
     }
 
 }

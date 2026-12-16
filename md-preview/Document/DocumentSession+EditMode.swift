@@ -87,6 +87,7 @@ extension DocumentWindowController {
     }
 
     func updateEditToolbarItem() {
+        updateExportPDFItem()
         refreshModeControl(item: editorModeItem, button: editorModeButton)
     }
 

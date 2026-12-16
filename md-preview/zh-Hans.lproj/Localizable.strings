@@ -563,3 +563,10 @@
 "Hide Tab Bar" = "隐藏标签栏";
 "Show Next Tab" = "显示下一个标签页";
 "Show Previous Tab" = "显示上一个标签页";
+
+"Export as PDF…" = "导出为 PDF…";
+"Light Paper" = "浅色纸面";
+"Current Theme" = "跟随当前主题";
+"Page Scale" = "页面缩放";
+"Export PDF…" = "导出 PDF…";
+"Could not export PDF" = "无法导出 PDF";

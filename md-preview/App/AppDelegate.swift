@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         installFormatMenu()
         installAutoSaveMenuItems()
         installSearchForDocumentMenuItem()
-        installShareMenuItem()
+        installExportAndShareMenuItems()
         installGoMenu()
         installSelectTabMenuItems()
         installSettingsMenuItem()
@@ -767,8 +767,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         fileMenu.insertItem(item, at: openIndex.map { $0 + 1 } ?? 0)
     }
 
-    private func installShareMenuItem() {
+    private func installExportAndShareMenuItems() {
         guard let fileMenu = topLevelSubmenu(matching: Self.fileMenuTitles) else { return }
+        let export = NSMenuItem(title: L("Export as PDF…"), action: #selector(DocumentWindowController.exportPDF(_:)),
+                                keyEquivalent: "")
+        shortcutMenuBindings.attach(export, to: "exportPDF")
+        setSymbolImage("arrow.down.doc", on: export)
+        fileMenu.addItem(export)
         let item = NSDocumentController.shared.standardShareMenuItem()
         fileMenu.addItem(item)
         setSymbolImage("square.and.arrow.up", on: item)

@@ -181,6 +181,7 @@ export interface TaroEditorBridge {
   setLanguage(language: string): void
   setZoom(factor: number): void
   setSourceLineNumbers(visible: boolean): void
+  preparePDF(): Promise<{ width: number; height: number; headings: { level: number; text: string; top: number }[] }>
   getFoldedHeadings(): string[]
   setFoldedHeadings(keys: string[]): void
   setDefaultCodeWrap(enabled: boolean): void

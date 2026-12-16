@@ -37,6 +37,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
     var copyFeedbackWork: DispatchWorkItem?
     /// The Themes & Settings popover while it is on screen.
     var themesPopover: NSPopover?
+    var exportPopover: NSPopover?
+    let exportEscapeMonitor = EscapeKeyMonitor()
+    var exportingPDF = false { didSet { updateExportPDFItem() } }
     /// Armed only while the themes popover is open.
     let themesPopoverEscapeMonitor = EscapeKeyMonitor()
     weak var searchField: NSSearchField?
@@ -250,6 +253,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSTo
         chromeAppearanceObservation = nil
         fullscreenToolbarTheme.restore()
         themesPopoverEscapeMonitor.stop()
+        exportEscapeMonitor.stop()
+        exportPopover?.close()
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
