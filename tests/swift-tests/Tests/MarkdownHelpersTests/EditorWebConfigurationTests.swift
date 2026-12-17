@@ -4,6 +4,12 @@ import XCTest
 
 final class EditorWebConfigurationTests: XCTestCase {
     @MainActor
+    func testEditorDisablesWritingTools() async {
+        let view = WKWebView(frame: .zero, configuration: EditorWebConfiguration.make())
+        XCTAssertEqual(view.configuration.writingToolsBehavior, .none)
+    }
+
+    @MainActor
     func testDisablesTextExtractionWhenSetterIsPresent() async {
         let preferences = TextExtractionPreferences()
         XCTAssertTrue(preferences.enabled)

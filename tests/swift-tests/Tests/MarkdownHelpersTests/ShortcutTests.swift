@@ -193,6 +193,62 @@ final class ShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testEditorLeavesServicesToAppKitAndPreservesShiftedMenuKeys() async throws {
+        let app = NSApplication.shared
+        let original = app.mainMenu
+        let originalServices = app.servicesMenu
+        defer {
+            app.mainMenu = original
+            app.servicesMenu = originalServices
+        }
+        let target = MenuTarget()
+        let bindings = ShortcutMenuBindings(store: makeStore())
+        let main = NSMenu()
+        let services = NSMenu(title: "Services")
+        let edit = NSMenu(title: "Edit")
+        for submenu in [services, edit] {
+            let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            main.addItem(item)
+        }
+        let service = NSMenuItem(title: "Search man Page Index", action: #selector(MenuTarget.invoke(_:)), keyEquivalent: "A")
+        service.target = target
+        services.addItem(service)
+        let systemItem = NSMenuItem(title: "System command", action: #selector(MenuTarget.invoke(_:)), keyEquivalent: "b")
+        systemItem.target = target
+        edit.addItem(systemItem)
+        let all = NSMenuItem(title: "Select All", action: NSSelectorFromString("selectAll:"), keyEquivalent: "")
+        edit.addItem(all)
+        bindings.attach(all, to: "system.selectAll:")
+        let bold = NSMenuItem(title: "Bold", action: #selector(MenuTarget.invoke(_:)), keyEquivalent: "")
+        bold.target = target
+        edit.addItem(bold)
+        bindings.attach(bold, to: "bold")
+        app.mainMenu = main
+        app.servicesMenu = services
+
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let surface = EditorSurfaceView()
+        let editor = NSView()
+        surface.addSubview(editor)
+        surface.editorView = editor
+        window.contentView = surface
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertFalse(surface.performKeyEquivalent(with: try event("a", flags: .command, keyCode: 0)))
+        XCTAssertFalse(surface.performKeyEquivalent(with: try event("A", flags: [.command, .shift], keyCode: 0)))
+        XCTAssertTrue(target.titles.isEmpty)
+        XCTAssertTrue(surface.performKeyEquivalent(with: try event("b", flags: .command, keyCode: 11)))
+        XCTAssertEqual(target.titles, ["Bold"])
+
+        bold.keyEquivalent = "B"
+        bold.keyEquivalentModifierMask = .command
+        XCTAssertEqual(ShortcutBinding(menuItem: bold), .init("b", [.command, .shift]))
+        XCTAssertFalse(surface.performKeyEquivalent(with: try event("b", flags: .command, keyCode: 11)))
+        XCTAssertTrue(surface.performKeyEquivalent(with: try event("B", flags: [.command, .shift], keyCode: 11)))
+        XCTAssertEqual(target.titles, ["Bold", "Bold"])
+    }
+
+    @MainActor
     func testNormalizesModifiersAndFindsShortcutsByTitleGroupKeywordAndKey() async throws {
         let binding = ShortcutBinding("B", [.command, .shift, .capsLock, .numericPad])
         XCTAssertEqual(binding, .init("b", [.command, .shift]))

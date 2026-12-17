@@ -28,6 +28,13 @@ struct ShortcutBinding: Codable, Hashable {
         self.init(characters == "+" || unmodified == "+" ? "+" : key, event.modifierFlags)
     }
 
+    init(menuItem: NSMenuItem) {
+        let key = menuItem.keyEquivalent
+        var modifiers = menuItem.keyEquivalentModifierMask
+        if key != key.lowercased() { modifiers.insert(.shift) }
+        self.init(key, modifiers)
+    }
+
     static func functionKey(_ code: Int) -> String {
         UnicodeScalar(code).map(String.init) ?? ""
     }
