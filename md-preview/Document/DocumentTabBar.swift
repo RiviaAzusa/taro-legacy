@@ -13,6 +13,7 @@ final class DocumentTabBar: TabBarNonMovingView {
     }
 
     enum Action: String {
+        case reveal = "Show in File Tree"
         case pin = "Pin Tab", unpin = "Unpin Tab", close = "Close Tab"
         case others = "Close Other Tabs", right = "Close Tabs to the Right", detach = "Move Tab to New Window"
     }
@@ -273,16 +274,16 @@ final class DocumentTabBar: TabBarNonMovingView {
     func menu(for item: Item) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let actions: [Action] = item.id.isPinned ? [.unpin, .close] : [.pin, .close, .others, .right, .detach]
+        let actions: [Action] = item.id.isPinned ? [.unpin, .close, .reveal] : [.pin, .close, .others, .right, .detach, .reveal]
         let ids = items.map(\.id)
         for action in actions {
-            if action == .close && !item.id.isPinned { menu.addItem(.separator()) }
+            if action == .reveal || (action == .close && !item.id.isPinned) { menu.addItem(.separator()) }
             let entry = menu.addItem(withTitle: NSLocalizedString(action.rawValue, comment: ""),
                                      action: #selector(invoke(_:)), keyEquivalent: "")
             entry.target = self
             entry.representedObject = (item.id, action)
             switch action {
-            case .pin: entry.isEnabled = item.canPin
+            case .pin, .reveal: entry.isEnabled = item.canPin
             case .others, .right: entry.isEnabled = !item.id.others(in: ids, rightOnly: action == .right).isEmpty
             case .detach: entry.isEnabled = canDetach && ids.count > 1
             default: break

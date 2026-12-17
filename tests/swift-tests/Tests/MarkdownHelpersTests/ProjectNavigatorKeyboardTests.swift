@@ -118,71 +118,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
         XCTAssertNil(outline.menu(for: makeMenuEvent(at: blank, window: window)))
     }
 
-    func testSelectionPolicyAllowsKeyboardEventsButKeepsMouseAntiBounce() {
-        let currentURL = URL(fileURLWithPath: "/tmp/docs/current.md")
-        let otherURL = URL(fileURLWithPath: "/tmp/docs/other.md")
-        let folderURL = URL(fileURLWithPath: "/tmp/docs/subfolder")
-        let currentPlaceholder = UUID()
-        let otherPlaceholder = UUID()
-
-        // Mouse clicks block selecting a different file (anti-bounce).
-        for eventType in [NSEvent.EventType.leftMouseDown, .rightMouseDown] {
-            XCTAssertFalse(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-                eventType: eventType,
-                isDirectory: false,
-                placeholderID: nil,
-                currentPendingDocumentID: nil,
-                itemURL: otherURL,
-                currentFileURL: currentURL
-            ))
-        }
-        XCTAssertTrue(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-            eventType: .leftMouseDown,
-            isDirectory: false,
-            placeholderID: nil,
-            currentPendingDocumentID: nil,
-            itemURL: currentURL,
-            currentFileURL: currentURL
-        ))
-        XCTAssertTrue(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-            eventType: .leftMouseDown,
-            isDirectory: true,
-            placeholderID: nil,
-            currentPendingDocumentID: nil,
-            itemURL: folderURL,
-            currentFileURL: currentURL
-        ))
-        XCTAssertFalse(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-            eventType: .leftMouseDown,
-            isDirectory: false,
-            placeholderID: otherPlaceholder,
-            currentPendingDocumentID: currentPlaceholder,
-            itemURL: otherURL,
-            currentFileURL: currentURL
-        ))
-
-        // Keyboard arrow navigation allows moving selection to any row.
-        for eventType in [NSEvent.EventType.keyDown, .keyUp] {
-            XCTAssertTrue(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-                eventType: eventType,
-                isDirectory: false,
-                placeholderID: nil,
-                currentPendingDocumentID: nil,
-                itemURL: otherURL,
-                currentFileURL: currentURL
-            ))
-            XCTAssertTrue(ProjectNavigatorSelectionPolicy.shouldSelectItem(
-                eventType: eventType,
-                isDirectory: false,
-                placeholderID: otherPlaceholder,
-                currentPendingDocumentID: currentPlaceholder,
-                itemURL: otherURL,
-                currentFileURL: currentURL
-            ))
-        }
-    }
-
-    func testReturnRenamesSpacePreviewsAndCommandOpens() {
+    func testReturnRenamesSpaceAndCommandOpen() {
         let (window, outline, _) = makeWindowWithOutline()
         XCTAssertFalse(outline.refusesFirstResponder)
         XCTAssertTrue(outline.acceptsFirstResponder)
@@ -190,8 +126,6 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
 
         var renamedRows: [Int] = []
         var activatedRows: [Int] = []
-        var previewRows: [Int] = []
-        outline.onPreviewRow = { previewRows.append($0) }
         outline.onRenameRow = { renamedRows.append($0) }
         outline.onActivateRow = { activatedRows.append($0) }
 
@@ -204,8 +138,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
         // Modified Return must not rename or activate.
         outline.keyDown(with: makeKeyEvent(characters: "\r", keyCode: 36, modifiers: [.command]))
         XCTAssertEqual(renamedRows, [0, 0])
-        XCTAssertEqual(previewRows, [0])
-        XCTAssertTrue(activatedRows.isEmpty)
+        XCTAssertEqual(activatedRows, [0])
         XCTAssertTrue(window.firstResponder === outline)
 
         outline.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
@@ -214,8 +147,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
         outline.keyDown(with: makeKeyEvent(characters: "o", keyCode: 31, modifiers: [.command]))
         outline.keyDown(with: makeKeyEvent(characters: "\u{F701}", keyCode: 126, modifiers: [.command]))
         XCTAssertEqual(renamedRows, [0, 0, 1])
-        XCTAssertEqual(previewRows, [0, 1])
-        XCTAssertEqual(activatedRows, [1, 1])
+        XCTAssertEqual(activatedRows, [0, 1, 1, 1])
         XCTAssertTrue(window.firstResponder === outline)
     }
 
@@ -245,7 +177,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
         XCTAssertTrue(defaultButtonTriggered)
     }
 
-    func testReturnFallbackAndSpacePreviewAreIndependent() {
+    func testReturnFallbackAndSpaceOpenNonRenameableRows() {
         let (window, outline, _) = makeWindowWithOutline()
         var renamedRows: [Int] = []
         var activatedRows: [Int] = []
@@ -261,7 +193,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
 
         XCTAssertTrue(outline.performKeyEquivalent(with: makeKeyEvent(characters: " ", keyCode: 49)))
         XCTAssertTrue(renamedRows.isEmpty)
-        XCTAssertEqual(activatedRows, [0, 0])
+        XCTAssertEqual(activatedRows, [0, 0, 0])
         XCTAssertTrue(window.firstResponder === outline)
     }
 
@@ -339,7 +271,7 @@ final class ProjectNavigatorKeyboardTests: XCTestCase {
         XCTAssertEqual(Policy.keyboardAction(characters: "\u{3}", modifiers: [], isEditing: false), .rename)
         XCTAssertEqual(Policy.keyboardAction(characters: "o", modifiers: .command, isEditing: false), .activate)
         XCTAssertEqual(Policy.keyboardAction(characters: "\u{F701}", modifiers: .command, isEditing: false), .activate)
-        XCTAssertEqual(Policy.keyboardAction(characters: " ", modifiers: [], isEditing: false), .preview)
+        XCTAssertEqual(Policy.keyboardAction(characters: " ", modifiers: [], isEditing: false), .activate)
         XCTAssertNil(Policy.keyboardAction(characters: " ", modifiers: .shift, isEditing: false))
         XCTAssertNil(Policy.keyboardAction(characters: " ", modifiers: [], isEditing: true))
         XCTAssertEqual(Policy.keyboardAction(characters: "\u{7f}", modifiers: .command, isEditing: false), .moveToTrash)
@@ -591,7 +523,7 @@ extension ProjectNavigatorKeyboardTests {
 }
 
 extension ProjectNavigatorKeyboardTests {
-    func testOnlyConfirmedNewFileRenamesOpenAPreview() throws {
+    func testOnlyConfirmedNewFileRenamesOpenTheFile() throws {
         let (window, outline, source) = makeWindowWithOutline()
         defer { withExtendedLifetime(source) {} }
         let cell = try renameCell(in: outline, source: source)
@@ -622,52 +554,13 @@ extension ProjectNavigatorKeyboardTests {
         }
     }
 
-    func testPreviewKeysMoveAndDismissOnlyWhileActive() {
-        let (window, outline, source) = makeWindowWithOutline()
-        defer { withExtendedLifetime(source) {} }
-        XCTAssertTrue(window.makeFirstResponder(outline))
-        var active = true
-        var steps: [Int] = []
-        outline.onPreviewMove = { step in
-            guard active else { return false }
-            steps.append(step)
-            return true
-        }
-        outline.dismissPreview = {
-            defer { active = false }
-            return active
-        }
-        outline.onActivateRow = { _ in XCTFail("Preview navigation opened a document") }
-        let down = makeKeyEvent(characters: "\u{F701}", keyCode: 125)
-        let up = makeKeyEvent(characters: "\u{F700}", keyCode: 126)
-        XCTAssertTrue(outline.performKeyEquivalent(with: down))
-        XCTAssertTrue(outline.performKeyEquivalent(with: up))
-        XCTAssertTrue(outline.performKeyEquivalent(with: makeKeyEvent(characters: "\u{1b}", keyCode: 53)))
-        XCTAssertFalse(active)
-        XCTAssertEqual(steps, [1, -1])
-        XCTAssertTrue(window.firstResponder === outline)
-    }
-
-    func testDraftPreviewIsReadOnlyAndCannotTakeFocus() throws {
-        _ = NSApplication.shared
-        let panel = NavigatorPreviewPanel()
-        panel.displayFile(URL(fileURLWithPath: "/tmp/example.md"), draft: "未保存的修改")
-        let scroll = try XCTUnwrap(panel.contentView as? NSScrollView)
-        let text = try XCTUnwrap(scroll.documentView as? NSTextView)
-        XCTAssertEqual(text.string, "未保存的修改")
-        XCTAssertFalse(text.isEditable)
-        XCTAssertFalse(panel.canBecomeKey)
-        XCTAssertFalse(panel.canBecomeMain)
-    }
-
-    func testSpacePreviewsSuccessiveFilesWithoutLeavingTheTree() {
+    func testSpaceOpensSuccessiveFilesWithoutLeavingTheTree() {
         let (window, outline, source) = makeWindowWithOutline()
         defer { withExtendedLifetime(source) {} }
         let space = makeKeyEvent(characters: " ", keyCode: 49)
-        var previews: [URL] = []
-        outline.onActivateRow = { _ in XCTFail("Preview must not open documents") }
-        outline.onPreviewRow = { row in
-            previews.append(URL(fileURLWithPath: "/tmp/" + source.items[row]))
+        var openedFiles: [URL] = []
+        outline.onActivateRow = { row in
+            openedFiles.append(URL(fileURLWithPath: "/tmp/" + source.items[row]))
         }
         XCTAssertTrue(window.makeFirstResponder(outline))
         for row in [0, 2] {
@@ -678,6 +571,6 @@ extension ProjectNavigatorKeyboardTests {
         }
         window.makeFirstResponder(nil)
         XCTAssertFalse(outline.performKeyEquivalent(with: space))
-        XCTAssertEqual(previews.map(\.lastPathComponent), ["Alpha.md", "Beta.md"])
+        XCTAssertEqual(openedFiles.map(\.lastPathComponent), ["Alpha.md", "Beta.md"])
     }
 }

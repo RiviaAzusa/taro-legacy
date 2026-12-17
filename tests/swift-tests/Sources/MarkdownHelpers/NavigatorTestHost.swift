@@ -1,7 +1,6 @@
 import AppKit
 
 // The navigator runs offscreen without a document window or a WebKit process.
-typealias QuietSelectionRowView = NSTableRowView
 
 enum MainSplitViewController {
     @available(macOS 26.0, *)

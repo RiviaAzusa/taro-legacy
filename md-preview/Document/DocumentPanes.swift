@@ -9,7 +9,7 @@ enum NavigationScrollTarget {
 
 @MainActor
 final class DocumentPanes {
-    let sidebarViewController = SidebarViewController()
+    let sidebarViewController: SidebarViewController
     let inspectorViewController = InspectorViewController()
     weak var split: MainSplitViewController?
     var sidebarCollapsed = SidebarVisibility.read()
@@ -27,8 +27,10 @@ final class DocumentPanes {
     private var fileName = ""
     private var pendingScroll: NavigationScrollTarget?
 
-    init() {
+    init(navigator: ProjectNavigatorView) {
+        sidebarViewController = SidebarViewController(navigator: navigator)
         let sidebarVC = sidebarViewController
+        sidebarVC.onReturnToDocument = { [weak self] in self?.editorViewController.returnFromSidebar() }
         sidebarVC.headingAtIndex = { [weak self] index in
             self?.editorViewController.headingMenuTarget(at: index)
         }
@@ -138,8 +140,7 @@ final class DocumentPanes {
         if isInspectorVisible { inspectorViewController.display(metadata: DocumentMetadata()) }
     }
 
-    /// The open file left and nothing took its place: the tree keeps its
-    /// root and loses its selection, so the next click is a fresh open.
+    /// Clear the active document while preserving the window's file browsing state.
     func openFileClosed() {
         sidebarViewController.openFileClosed()
     }

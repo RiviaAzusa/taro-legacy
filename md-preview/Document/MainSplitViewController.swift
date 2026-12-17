@@ -6,6 +6,7 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
 
     private var sidebarCollapseObservation: NSKeyValueObservation?
     private var inspectorCollapseObservation: NSKeyValueObservation?
+    let navigator = ProjectNavigatorView()
     private let sidebarHost = DocumentPaneHost()
     private let editorHost = DocumentPaneHost()
     private let inspectorHost = DocumentPaneHost()
@@ -47,7 +48,9 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
         guard panes !== next else { return }
         let sidebar = splitViewItems[0]
         let inspector = splitViewItems[2]
-        panes?.sidebarCollapsed = sidebar.isCollapsed && temporarilyHidden != .sidebar
+        let previousMode = panes?.sidebarMode
+        let sidebarCollapsed = sidebar.isCollapsed && temporarilyHidden != .sidebar
+        panes?.sidebarViewController.detachNavigator()
         panes?.inspectorCollapsed = inspector.isCollapsed && temporarilyHidden != .inspector
         panes?.prefersInspector = preferredPanel == .inspector
         panes?.split = nil
@@ -56,13 +59,15 @@ final class MainSplitViewController: NSSplitViewController, NSMenuItemValidation
         temporarilyHidden = nil
         preferredPanel = next.prefersInspector ? .inspector : .sidebar
 
+        if let previousMode { next.setSidebarMode(previousMode) }
+        next.sidebarViewController.attachNavigator(navigator)
         sidebarHost.show(next.sidebarViewController)
         editorHost.show(next.editorViewController)
         inspectorHost.show(next.inspectorViewController)
         if #available(macOS 26.1, *) {
             next.sidebarViewController.installNavigatorAccessories(on: sidebar)
         }
-        sidebar.isCollapsed = next.sidebarCollapsed
+        sidebar.isCollapsed = previousMode == nil ? next.sidebarCollapsed : sidebarCollapsed
         inspector.isCollapsed = next.inspectorCollapsed
         reconcilePanels()
         normalizeSidebarWidthIfNeeded()

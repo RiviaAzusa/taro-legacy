@@ -6,7 +6,7 @@ import Cocoa
 final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
     weak var markdownDocument: MarkdownDocument?
     var host: DocumentWindowController
-    let panes = DocumentPanes()
+    let panes: DocumentPanes
     var documentWindow: NSWindow { host.documentWindow }
     var isSelected: Bool { host.selected === self }
     var activeHost: DocumentWindowController? { isSelected ? host : nil }
@@ -132,6 +132,7 @@ final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
     init(document: MarkdownDocument, host: DocumentWindowController) {
         self.markdownDocument = document
         self.host = host
+        panes = DocumentPanes(navigator: host.mainSplit.navigator)
         super.init()
         panes.onLoad = { [weak self] in
             self?.editorDidLoad()
@@ -246,6 +247,11 @@ final class DocumentSession: NSObject, NSSearchFieldDelegate, TabCloseSession {
         func activateExisting() -> Bool {
             guard let target = Self.openController(for: url) else { return false }
             target.focusTab()
+            if !focusEditor {
+                target.shouldFocusEditor = false
+                target.panes.setSidebarMode(.files)
+                target.panes.focusSidebarRows()
+            }
             if target === self, intent != .normal, panes.editorViewController.hasLoadedDocument, !panes.editorViewController.isComposing,
                let entry = commitNavigation(to: url, intent: intent) {
                 resetDocumentFind()

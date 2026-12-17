@@ -18,6 +18,7 @@ final class SidebarViewController: NSViewController {
     }
 
     var headingAtIndex: ((Int) -> HeadingMenuTarget?)?
+    var onReturnToDocument: (() -> Void)?
     var onSelectHeading: ((Int, Int) -> Void)?
     var onSelectFile: ((URL) -> Void)?
     var onSelectPendingDocument: ((UUID) -> Void)?
@@ -25,7 +26,11 @@ final class SidebarViewController: NSViewController {
     private var contentContainer: NSView!
     private var scrollView: NSScrollView!
     private var outlineView: PersistentOutlineView!
-    private var projectNavigator: ProjectNavigatorView!
+    private(set) var projectNavigator: ProjectNavigatorView
+    private var ownsNavigator: Bool { projectNavigator.superview === contentContainer }
+    private var navigatorConstraints: [NSLayoutConstraint] = []
+    private var pendingDocumentID: UUID?
+    private var loadingFileURL: URL?
     private var roots: [TOCNode] = []
     private var titleItem: TitleItem?
     private var lastRenderedFileName: String?
@@ -34,8 +39,6 @@ final class SidebarViewController: NSViewController {
     private var expansion: OutlineExpansion { outlineView.expansion }
     private var outlineFileURL: URL?
     private var headingKeys: [Int: String] = [:]
-    private var loadedFolderURL: URL?
-    private var pendingFolderURL: URL?
     private var pendingFileURL: URL?
 
     private static let modeDefaultsKey = "Sidebar.Mode"
@@ -45,6 +48,43 @@ final class SidebarViewController: NSViewController {
     }()
 
     private var titleOffset: Int { titleItem == nil ? 0 : 1 }
+
+    init(navigator: ProjectNavigatorView) {
+        projectNavigator = navigator
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// The window's tree moves between document outlines without rebuilding it.
+    func attachNavigator(_ navigator: ProjectNavigatorView) {
+        loadViewIfNeeded()
+        projectNavigator = navigator
+        navigator.removeFromSuperview()
+        contentContainer.addSubview(navigator)
+        navigator.translatesAutoresizingMaskIntoConstraints = false
+        navigatorConstraints = [
+            navigator.topAnchor.constraint(equalTo: contentContainer.topAnchor),
+            navigator.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
+            navigator.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
+            navigator.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
+        ]
+        NSLayoutConstraint.activate(navigatorConstraints)
+        navigator.outlineView.returnToDocument = onReturnToDocument
+        navigator.setLoadingFile(loadingFileURL)
+        navigator.onSelectFile = { [weak self] in self?.onSelectFile?($0) }
+        navigator.onSelectPendingDocument = { [weak self] in self?.onSelectPendingDocument?($0) }
+        navigator.onRequestRoot = { [weak self] in self?.openFolder($0, selectedFileURL: nil) }
+        navigator.onRevealCurrentFile = { [weak self] in self?.revealOpenFile() }
+        setOpenFileURL(pendingFileURL)
+        navigator.setCurrentPendingDocument(pendingDocumentID)
+        applyMode()
+    }
+
+    func detachNavigator() {
+        NSLayoutConstraint.deactivate(navigatorConstraints)
+        navigatorConstraints = []
+    }
 
     override func loadView() {
         let container = NSView()
@@ -98,24 +138,6 @@ final class SidebarViewController: NSViewController {
                                                name: NSScrollView.didEndLiveScrollNotification,
                                                object: scrollView)
 
-        projectNavigator = ProjectNavigatorView()
-        projectNavigator.translatesAutoresizingMaskIntoConstraints = false
-        projectNavigator.onSelectFile = { [weak self] url in
-            self?.onSelectFile?(url)
-        }
-        projectNavigator.onSelectPendingDocument = { [weak self] id in
-            self?.onSelectPendingDocument?(id)
-        }
-        projectNavigator.onRequestRoot = { [weak self] folder in
-            guard let self else { return }
-            self.openFolder(folder, selectedFileURL: self.pendingFileURL)
-        }
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(favoriteFoldersDidChange),
-                                               name: FavoriteFolders.didChangeNotification,
-                                               object: nil)
-        contentContainer.addSubview(projectNavigator)
-
         NSLayoutConstraint.activate([
             contentContainer.topAnchor.constraint(equalTo: container.topAnchor),
             contentContainer.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -125,12 +147,7 @@ final class SidebarViewController: NSViewController {
             scrollView.topAnchor.constraint(equalTo: contentContainer.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor),
-
-            projectNavigator.topAnchor.constraint(equalTo: contentContainer.topAnchor),
-            projectNavigator.leadingAnchor.constraint(equalTo: contentContainer.leadingAnchor),
-            projectNavigator.trailingAnchor.constraint(equalTo: contentContainer.trailingAnchor),
-            projectNavigator.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: contentContainer.bottomAnchor)
         ])
 
         view = container
@@ -168,37 +185,23 @@ final class SidebarViewController: NSViewController {
         UserDefaults.standard.set(newMode.rawValue, forKey: Self.modeDefaultsKey)
         if isViewLoaded {
             applyMode()
-            if newMode == .files {
-                refreshNavigatorIfNeeded()
-            }
         }
     }
 
-    /// Expands the file tree down to the open file and scrolls to its row.
-    /// A mode change does this itself; this is for a tree that already
-    /// shows, where the user collapsed the folder or scrolled away.
+    /// Explicitly reveals the active document, adopting its workspace if needed.
     func revealOpenFile() {
-        guard isViewLoaded, currentMode == .files else { return }
-        refreshNavigatorIfNeeded()
+        guard let file = pendingFileURL else { return }
+        revealFile(file)
     }
 
-    private func refreshNavigatorIfNeeded() {
-        if pendingFolderURL != loadedFolderURL {
-            loadedFolderURL = pendingFolderURL
-            projectNavigator.setRoot(pendingFolderURL)
-        }
-        projectNavigator.setCurrentFile(pendingFileURL)
+    func revealFile(_ file: URL) {
+        projectNavigator.revealFile(file)
     }
 
     private func applyMode() {
-        switch currentMode {
-        case .outline:
-            scrollView.isHidden = false
-            projectNavigator.isHidden = true
-        case .files:
-            scrollView.isHidden = true
-            projectNavigator.isHidden = false
-        }
+        scrollView.isHidden = currentMode == .files
+        guard ownsNavigator else { return }
+        projectNavigator.isHidden = currentMode != .files
         projectNavigator.accessoriesActive = currentMode == .files
     }
 
@@ -281,14 +284,12 @@ final class SidebarViewController: NSViewController {
         setOpenFileURL(newURL)
     }
 
-    /// The open file left and nothing took its place. The tree keeps its
-    /// root, since that is what the window now shows, and drops the
-    /// selection.
+    /// Clear document metadata without changing the tree's browsing selection.
     func openFileClosed() {
         loadViewIfNeeded()
         pendingFileURL = nil
         outlineFileURL = nil
-        projectNavigator.setCurrentFile(nil)
+        if ownsNavigator { projectNavigator.setCurrentFile(nil) }
     }
 
     func focusPendingFileRow(_ id: UUID) {
@@ -298,7 +299,8 @@ final class SidebarViewController: NSViewController {
 
     func setCurrentPendingDocument(_ id: UUID?) {
         loadViewIfNeeded()
-        projectNavigator.setCurrentPendingDocument(id)
+        pendingDocumentID = id
+        if ownsNavigator { projectNavigator.setCurrentPendingDocument(id) }
     }
 
     /// The file replaces its placeholder in the existing tree.
@@ -306,28 +308,22 @@ final class SidebarViewController: NSViewController {
         loadViewIfNeeded()
         pendingFileURL = url.standardizedFileURL
         outlineFileURL = URL(fileURLWithPath: url.persistedPath)
-        if currentMode == .files {
-            projectNavigator.pendingDocumentDidMaterialize(url)
-        } else {
-            projectNavigator.setCurrentPendingDocument(nil)
-        }
+        pendingDocumentID = nil
+        if ownsNavigator { projectNavigator.pendingDocumentDidMaterialize(url) }
     }
 
     /// Spinner on the navigator row of a file that is still loading; nil
     /// clears it.
     func setLoadingFile(_ fileURL: URL?) {
+        loadingFileURL = fileURL
         loadViewIfNeeded()
-        projectNavigator.setLoadingFile(fileURL)
+        if ownsNavigator { projectNavigator.setLoadingFile(fileURL) }
     }
 
-    /// The folder the Project Navigator is rooted at — the closest thing the
-    /// app has to "the current project". Read from `pendingFolderURL` rather
-    /// than `loadedFolderURL` so it is right even in TOC mode, where the tree
-    /// has not been enumerated yet.
-    var projectRootURL: URL? { pendingFolderURL }
+    var projectRootURL: URL? { projectNavigator.rootURL }
 
     func trashHistoryNavigator(inEmptyDocumentState: Bool) -> ProjectNavigatorView? {
-        guard isViewLoaded, projectNavigator.routesTrashHistory(for: pendingFolderURL,
+        guard isViewLoaded, projectNavigator.routesTrashHistory(for: projectRootURL,
                                                                 inEmptyDocumentState: inEmptyDocumentState) else {
             return nil
         }
@@ -339,53 +335,19 @@ final class SidebarViewController: NSViewController {
         return projectNavigator.activateSelectedRowFromMainMenu(eventType: eventType)
     }
 
-    /// Mounts an explicitly chosen folder as the Project Navigator root.
-    /// If the current document is inside that folder, keep it selected.
     func openFolder(_ folderURL: URL, selectedFileURL: URL?) {
         loadViewIfNeeded()
-        let root = folderURL.standardizedFileURL
-        pendingFolderURL = root
-        // Kept also when it is outside `root`: the tree then selects
-        // nothing, and a switch back to its folder selects it again.
-        pendingFileURL = selectedFileURL?.standardizedFileURL
-        if currentMode == .files {
-            refreshNavigatorIfNeeded()
-        }
+        projectNavigator.setRoot(folderURL)
+        if let selectedFileURL { projectNavigator.revealFile(selectedFileURL, changingRoot: false) }
     }
 
-    /// Defers folder enumeration until the user is actually in the
-    /// navigator (saves disk walks on every TOC-mode open). Keeps the
-    /// existing root if the new file is a descendant; otherwise resets
-    /// so an unrelated File → Open updates the tree.
-    ///
-    /// A favorite folder above the file wins over both, unless the reader
-    /// already moved the root above that favorite.
     private func setOpenFileURL(_ fileURL: URL?) {
-        let parent = fileURL?.deletingLastPathComponent().standardizedFileURL
-        if let fileURL, let root = FavoriteFolders.root(for: fileURL, keeping: pendingFolderURL) {
-            // Compared with the pending root, not the loaded one: while the
-            // sidebar shows the headings, the tree has loaded no root yet.
-            pendingFolderURL = root
-        } else if let parent, let current = loadedFolderURL, parent.isDescendantOrSame(of: current) {
-            pendingFolderURL = current
-        } else {
-            pendingFolderURL = parent
-        }
         pendingFileURL = fileURL?.standardizedFileURL
-        if currentMode == .files {
-            refreshNavigatorIfNeeded()
+        if projectNavigator.rootURL == nil, let fileURL {
+            let root = FavoriteFolders.root(for: fileURL, keeping: nil) ?? fileURL.deletingLastPathComponent()
+            projectNavigator.setRoot(root)
         }
-    }
-
-    /// A favorite added in any window moves this window's root out to it
-    /// when it contains the open file. A removal leaves the root as it is.
-    @objc private func favoriteFoldersDidChange() {
-        // A reader who switched to a folder without the open file keeps it.
-        guard let file = pendingFileURL,
-              pendingFolderURL.map(file.isDescendantOrSame(of:)) ?? true,
-              let root = FavoriteFolders.root(for: file, keeping: pendingFolderURL),
-              root != pendingFolderURL else { return }
-        openFolder(root, selectedFileURL: file)
+        if ownsNavigator { projectNavigator.setCurrentFile(pendingFileURL) }
     }
 
     /// The heading that the page reported last, for an outline that comes
@@ -468,7 +430,7 @@ final class SidebarViewController: NSViewController {
     func refreshRowTextColors() {
         guard isViewLoaded else { return }
         view.needsDisplay = true
-        projectNavigator?.refreshRowTextColors()
+        projectNavigator.refreshRowTextColors()
         let accent = themeAccent ?? .controlAccentColor
         let selected = outlineView.selectedRow
         for row in 0..<outlineView.numberOfRows {

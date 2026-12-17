@@ -28,6 +28,7 @@ extension DocumentWindowController {
         guard selected !== session else { refresh(); return }
         guard documentWindow.attachedSheet == nil else { return }
 
+        let browsingFiles = documentWindow.firstResponder is NavigatorOutlineView
         if let previous = selected {
             previous.lastTabResponder = documentWindow.firstResponder as? NSView
             previous.toolbarQuery = searchField?.stringValue ?? previous.toolbarQuery
@@ -50,7 +51,10 @@ extension DocumentWindowController {
         }
         bindSearchField()
         refresh()
-        if let responder = session.lastTabResponder, responder.window === documentWindow {
+        if browsingFiles {
+            session.shouldFocusEditor = false
+            session.panes.focusSidebarRows()
+        } else if let responder = session.lastTabResponder, responder.window === documentWindow {
             documentWindow.makeFirstResponder(responder)
         } else if session.canChangeEditorMode {
             session.panes.editorViewController.focusEditor()
@@ -208,6 +212,13 @@ extension DocumentWindowController {
         guard tabs.contains(id) else { return }
         let local = sessions.first { $0.tabID == id }
         switch action {
+        case .reveal:
+            let url: URL?
+            if case .pinned(let path) = id { url = URL(fileURLWithPath: path) }
+            else { url = local?.currentFileURL }
+            guard let url else { return }
+            selectFilesMode(nil)
+            mainSplit.navigator.revealFile(url)
         case .pin:
             if let url = local?.currentFileURL { store.toggle(url) }
         case .unpin:
