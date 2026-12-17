@@ -33,7 +33,7 @@ final class DocumentTabBarThemeTests: XCTestCase {
         XCTAssertNil(button.toolTip)
         XCTAssertTrue(button.subviews.isEmpty)
         let pinMenu = bar.menu(for: pin)
-        XCTAssertEqual(pinMenu.items.count, 2)
+        XCTAssertEqual(pinMenu.items.count, 4)
         var action: DocumentTabBar.Action?
         bar.perform = { id, choice in
             XCTAssertEqual(id, pin.id)
@@ -42,9 +42,12 @@ final class DocumentTabBarThemeTests: XCTestCase {
         pinMenu.performActionForItem(at: 0)
         XCTAssertEqual(action, .unpin)
         let menu = bar.menu(for: draft)
-        XCTAssertFalse(menu.items[0].isEnabled)
-        XCTAssertFalse(menu.items[3].isEnabled)
-        XCTAssertFalse(menu.items[4].isEnabled)
+        for action in [DocumentTabBar.Action.reveal, .pin, .others, .right] {
+            let entry = try XCTUnwrap(menu.items.first {
+                ($0.representedObject as? (DocumentTab, DocumentTabBar.Action))?.1 == action
+            })
+            XCTAssertFalse(entry.isEnabled)
+        }
         var clicked: DocumentTab?
         bar.select = { clicked = $0 }
         XCTAssertTrue(button.accessibilityPerformPress())

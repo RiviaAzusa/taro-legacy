@@ -30,7 +30,6 @@ struct ProjectNavigatorRename {
 enum ProjectNavigatorKeyAction {
     case rename
     case activate
-    case preview
     case moveToTrash
 }
 
@@ -53,7 +52,7 @@ enum ProjectNavigatorInteractionPolicy {
         if modifiers.isEmpty {
             switch characters {
             case "\r", "\u{3}": return .rename
-            case " ": return .preview
+            case " ": return .activate
             default: return nil
             }
         }

@@ -570,3 +570,6 @@
 "Page Scale" = "页面缩放";
 "Export PDF…" = "导出 PDF…";
 "Could not export PDF" = "无法导出 PDF";
+
+"Locate Current File" = "定位当前文件";
+"Show in File Tree" = "在文件树中显示";

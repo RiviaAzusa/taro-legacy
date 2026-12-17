@@ -8,29 +8,6 @@
 
 import Cocoa
 
-enum ProjectNavigatorSelectionPolicy {
-    static func isKeyboardNavigation(_ eventType: NSEvent.EventType?) -> Bool {
-        eventType == .keyDown || eventType == .keyUp
-    }
-
-    /// Keyboard arrow navigation moves the tree highlight freely so the user
-    /// can browse before pressing Command-O. Pointer clicks keep the highlight on
-    /// the committed document until navigation succeeds.
-    static func shouldSelectItem(
-        eventType: NSEvent.EventType?,
-        isDirectory: Bool,
-        placeholderID: UUID?,
-        currentPendingDocumentID: UUID?,
-        itemURL: URL,
-        currentFileURL: URL?
-    ) -> Bool {
-        if isKeyboardNavigation(eventType) { return true }
-        if let placeholderID { return placeholderID == currentPendingDocumentID }
-        if isDirectory { return true }
-        return itemURL.standardizedFileURL == currentFileURL?.standardizedFileURL
-    }
-}
-
 /// Finder-like file tree keys and native context-menu targeting, without
 /// interfering with inline rename fields.
 @MainActor
@@ -47,9 +24,6 @@ final class NavigatorOutlineView: PersistentOutlineView, NSMenuDelegate {
     var isEditingRowLabel: (() -> Bool)?
     var canRenameRow: ((Int) -> Bool)?
     var onRenameRow: ((Int) -> Void)?
-    var onPreviewRow: ((Int) -> Void)?
-    var onPreviewMove: ((Int) -> Bool)?
-    var dismissPreview: (() -> Bool)?
     var onActivateRow: ((Int) -> Void)?
     var onTrashRow: ((Int) -> Void)?
     var canShowContextMenuAtRow: ((Int) -> Bool)?
@@ -104,29 +78,12 @@ final class NavigatorOutlineView: PersistentOutlineView, NSMenuDelegate {
     }
 
     func activateFile(_ url: URL, current: URL?, onSelect: ((URL) -> Void)?) {
-        // Focus follows the click. Selection follows successful document navigation.
+        // Opening from the tree keeps keyboard browsing in the tree.
         window?.makeFirstResponder(self)
         if url.standardizedFileURL != current { onSelect?(url) }
     }
 
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned { _ = dismissPreview?() }
-        return resigned
-    }
-
-    private func handlePreviewNavigation(_ event: NSEvent) -> Bool {
-        guard ownsTreeFocus, ProjectNavigatorInteractionPolicy.Modifiers(event.modifierFlags).isEmpty else { return false }
-        switch event.keyCode {
-        case 53: return dismissPreview?() == true
-        case 125: return onPreviewMove?(1) == true
-        case 126: return onPreviewMove?(-1) == true
-        default: return false
-        }
-    }
-
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if handlePreviewNavigation(event) { return true }
         if handleTrashShortcut(event) { return true }
         // Return must beat a default button. Command-O normally arrives via
         // activateSelectedRowFromMainMenu after the main menu resolves it.
@@ -138,9 +95,6 @@ final class NavigatorOutlineView: PersistentOutlineView, NSMenuDelegate {
         case .rename:
             renameOrActivateSelectedRow()
             return true
-        case .preview:
-            onPreviewRow?(selectedRow)
-            return true
         case .activate:
             onActivateRow?(selectedRow)
             return true
@@ -150,7 +104,6 @@ final class NavigatorOutlineView: PersistentOutlineView, NSMenuDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
-        if handlePreviewNavigation(event) { return }
         if handleTrashShortcut(event) { return }
         guard ownsTreeFocus, selectedRow >= 0, let action = action(for: event) else {
             super.keyDown(with: event)
@@ -159,8 +112,6 @@ final class NavigatorOutlineView: PersistentOutlineView, NSMenuDelegate {
         switch action {
         case .rename:
             renameOrActivateSelectedRow()
-        case .preview:
-            onPreviewRow?(selectedRow)
         case .activate:
             onActivateRow?(selectedRow)
         case .moveToTrash:
