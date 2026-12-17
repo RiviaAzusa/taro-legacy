@@ -45,11 +45,13 @@ final class EditorSurfaceView: NSView {
 }
 
 private extension NSMenu {
+    @MainActor
     func shortcutItem(for binding: ShortcutBinding) -> NSMenuItem? {
+        guard self !== NSApp.servicesMenu else { return nil }
         for item in items where !item.isHiddenOrHasHiddenAncestor || item.allowsKeyEquivalentWhenHidden {
             if let match = item.submenu?.shortcutItem(for: binding) { return match }
-            if item.action != nil, !item.keyEquivalent.isEmpty,
-               ShortcutBinding(item.keyEquivalent, item.keyEquivalentModifierMask) == binding {
+            if ShortcutMenuBindings.owns(item), item.action != nil, !item.keyEquivalent.isEmpty,
+               ShortcutBinding(menuItem: item) == binding {
                 return item
             }
         }

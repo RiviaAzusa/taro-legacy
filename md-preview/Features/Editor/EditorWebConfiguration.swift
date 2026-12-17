@@ -8,6 +8,7 @@ enum EditorWebConfiguration {
 
     static func make() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
+        config.writingToolsBehavior = .none
         disableTextExtraction(in: config.preferences)
         return config
     }

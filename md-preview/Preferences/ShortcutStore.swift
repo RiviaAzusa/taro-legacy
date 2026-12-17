@@ -107,6 +107,7 @@ final class ShortcutStore: NSObject, ObservableObject {
 
 @MainActor
 final class ShortcutMenuBindings: NSObject {
+    private static let identifierPrefix = "taro.shortcut."
     private let store: ShortcutStore
     private var items: [String: [NSMenuItem]] = [:]
 
@@ -148,7 +149,16 @@ final class ShortcutMenuBindings: NSObject {
             equivalents.append(alias)
         }
         items[id] = equivalents
+        for equivalent in equivalents {
+            equivalent.identifier = NSUserInterfaceItemIdentifier(Self.identifierPrefix + id)
+        }
         update(equivalents, for: descriptor)
+    }
+
+    static func owns(_ item: NSMenuItem) -> Bool {
+        guard let identifier = item.identifier?.rawValue,
+              identifier.hasPrefix(identifierPrefix) else { return false }
+        return ShortcutRegistry.byID[String(identifier.dropFirst(identifierPrefix.count))] != nil
     }
 
     @objc private func refresh() {
